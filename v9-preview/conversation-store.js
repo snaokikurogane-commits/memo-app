@@ -1,3 +1,4 @@
+import {validateConversationPhotoPaths} from './conversation-photos.js?v=9-20261127-photo-notes';
 // Storage boundary: the UI and flow do not depend on Supabase queries.
 function sameStoredValue(actual,expected,key) {
   if(actual===expected)return true;
@@ -19,11 +20,19 @@ export class SupabaseConversationStore {
       throw Error('保存結果を確認できませんでした。内容を保持したまま再試行できます。');
     return row;
   }
-  async saveConversation(row,editId=null,personId=row.person_id) {
+  async saveConversation(row,editId=null,personId=row.person_id,originalPhotoPaths=undefined) {
+    if(Object.hasOwn(row,'photo_paths')) {
+      validateConversationPhotoPaths(row.photo_paths,editId || row.conversation_id);
+      if(editId && originalPhotoPaths===undefined)throw Error('編集前の写真を確認できませんでした。記録を開き直してください。');
+    }
+    if(originalPhotoPaths!==undefined)validateConversationPhotoPaths(originalPhotoPaths,editId);
     const table=this.client.from('conversations');
-    const result=editId
-      ? await table.update(row).eq('conversation_id',editId).eq('person_id',personId)
-      : await table.upsert(row,{onConflict:'conversation_id',ignoreDuplicates:true});
+    let query=editId
+      ? table.update(row).eq('conversation_id',editId).eq('person_id',personId)
+      : table.upsert(row,{onConflict:'conversation_id',ignoreDuplicates:true});
+    if(editId && originalPhotoPaths!==undefined)query=originalPhotoPaths===null
+      ?query.is('photo_paths',null):query.eq('photo_paths',JSON.stringify(originalPhotoPaths));
+    const result=await query;
     if(result.error)throw result.error;
     return this.readConversation(row,editId,personId);
   }

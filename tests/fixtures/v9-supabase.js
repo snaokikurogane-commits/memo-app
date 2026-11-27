@@ -38,7 +38,7 @@ class Query {
   select(columns='*',options={}) {this.count=options.count;return this;}
   range(a,b) {this.bounds=[a,b];return this;}
   order(key,options={}) {this.orders.push([key,options.ascending!==false]);return this;}
-  eq(key,value) {this.filters.push(row=>['card_image','profile_tags','age_info'].includes(key)
+  eq(key,value) {this.filters.push(row=>['card_image','profile_tags','age_info','photo_paths'].includes(key)
     ? JSON.stringify(backendValue(row[key]??null))===JSON.stringify(backendValue(typeof value==='string'?JSON.parse(value):value))
     : row[key]===value);return this;}
   is(key,value) {this.filters.push(row=>(row[key]??null)===value);return this;}
@@ -90,8 +90,16 @@ export function createClient() {
   return {
     from:table=>new Query(table),
     auth:{getSession:async()=>({data:{session:{user:{id:'demo-user'}}},error:null}),onAuthStateChange:()=>{},signOut:async()=>({error:null})},
-    storage:{from:()=>({
-      upload:async(path,blob)=>{photos.set(path,blob);return {error:null};},
+    storage:{from:bucket=>({
+      upload:async(path,blob)=>{
+        if (bucket==='conversation-photos') {
+          const mode=await fetch('/fixture-mode.json',{cache:'no-store'}).then(r=>r.json());
+          if (mode.failConversationPhotoUpload) return {error:new Error('確認用：写真のアップロードに失敗しました')};
+          if (photos.has(path)) return {error:new Error('確認用：写真はアップロード済みです')};
+        }
+        photos.set(path,blob);
+        return {error:null};
+      },
       download:async path=>{
         const mode=await fetch('/fixture-mode.json',{cache:'no-store'}).then(r=>r.json());
         if (mode.legacyPhoto && path==='demo-long/00000000-0000-4000-8000-000000000000.jpg') {

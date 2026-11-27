@@ -1,13 +1,17 @@
-import { encryptBackup, validateBackupPayload } from "./backup-crypto.js?v=9-20261107-tag-icons";
-import { normalizeCardImage, resolveCardArtwork, PhotoStore, preparePhoto, persistCardImage, collectPhotoMedia } from "./card-images.js?v=9-20261107-tag-icons";
-import {isChildrenTag, childrenInfo, childrenProfileTags, childrenPresenceAfterTagEdit, currentChildAge} from './family.js?v=9-20261107-tag-icons';
-import {isFamilyTag, tagChoices, tagCategories, tagIconForTag} from './tag-library.js?v=9-20261107-tag-icons';
-import {personAgeValues, personAgeSummary, personAgeInputs} from './person-age.js?v=9-20261107-tag-icons';
-import {ConversationDrafts} from './conversation-drafts.js?v=9-20261107-tag-icons';
-import {createConversationJob,saveConversationJob,followUpQuote} from './conversation-flow.js?v=9-20261107-tag-icons';
-import {SupabaseConversationStore} from './conversation-store.js?v=9-20261107-tag-icons';
-import {personInitial} from './person-presentation.js?v=9-20261107-tag-icons';
-import {filterInterestIcons,interestIcons,interestIconForTag,interestsForTags} from './interest-icons.js?v=9-20261107-tag-icons';
+import { encryptBackup, validateBackupPayload } from "./backup-crypto.js?v=9-20261127-photo-notes";
+import { normalizeCardImage, resolveCardArtwork, PhotoStore, preparePhoto, persistCardImage, collectPhotoMedia } from "./card-images.js?v=9-20261127-photo-notes";
+import {isChildrenTag, childrenInfo, childrenProfileTags, childrenPresenceAfterTagEdit, currentChildAge} from './family.js?v=9-20261127-photo-notes';
+import {isFamilyTag, tagChoices, tagCategories, tagIconForTag} from './tag-library.js?v=9-20261127-photo-notes';
+import {personAgeValues, personAgeSummary, personAgeInputs} from './person-age.js?v=9-20261127-photo-notes';
+import {ConversationDrafts} from './conversation-drafts.js?v=9-20261127-photo-notes';
+import {createConversationJob,saveConversationJob,followUpQuote} from './conversation-flow.js?v=9-20261127-photo-notes';
+import {SupabaseConversationStore} from './conversation-store.js?v=9-20261127-photo-notes';
+import {personInitial} from './person-presentation.js?v=9-20261127-photo-notes';
+import {filterInterestIcons,interestIcons,interestIconForTag,interestsForTags} from './interest-icons.js?v=9-20261127-photo-notes';
+import {
+  MAX_CONVERSATION_PHOTOS, conversationPhotoPaths, ConversationPhotoStore, collectConversationPhotoMedia,
+} from "./conversation-photos.js?v=9-20261127-photo-notes";
+import { bindWelcome } from "./welcome.js?v=9-20261127-photo-notes";
 
 const config = window.PEOPLE_NOTEBOOK_CONFIG || {};
 const standardTopics = [
@@ -146,7 +150,13 @@ const iconFrames = [
 let topicLibraryCache = null;
 let photoStore = null;
 let photoObserver = null;
+let conversationPhotos = null;
+let conversationPhotoObserver = null;
+let photoViewerRequest = 0;
+let welcome = null;
 const conversationDrafts = new ConversationDrafts(() => window.sessionStorage);
+const photoDrafts = new Map();
+const photoDraftUrls = new Set();
 const state = {
   client: null,
   session: null,
@@ -192,6 +202,10 @@ const state = {
   cardTintAvailable: true,
   cardToneAvailable: true,
   recapAvailable: true,
+  conversationPhotosAvailable: false,
+  editingConversationPhotos: null,
+  photoPreparation: null,
+  photoDraftNotice: "",
   editingConversationId: null,
   conversationJob: null,
   conversationSaving: false,
@@ -350,7 +364,12 @@ function conversationRecap(conversation) {
   const recap = String(conversation?.recap || "").trim();
   if (recap) return recap;
   const note = String(conversation?.note || "").trim();
-  return (note.split(/[。\n]/, 1)[0] || note).slice(0, 100);
+  return (note.split(/[。\n]/, 1)[0] || note).slice(0, 100) || conversationPhotoLabel(conversation);
+}
+
+function conversationPhotoLabel(conversation) {
+  const count = conversation?.photo_paths?.length && conversationPhotoPaths(conversation).length;
+  return count ? `写真${count}枚` : "";
 }
 
 function conversationNoteForSave(recap, detail, hasRecapColumn = true) {
@@ -361,7 +380,7 @@ function conversationNoteForSave(recap, detail, hasRecapColumn = true) {
 }
 
 function exportableConversations(detail) {
-  return (detail.conversations || []).filter(item => String(item.note || "").trim() || String(item.recap || "").trim());
+  return (detail.conversations || []).filter(item => conversationRecap(item));
 }
 
 function buildMemoExport(detail, selectedIds, options = {}) {
@@ -387,6 +406,8 @@ function buildMemoExport(detail, selectedIds, options = {}) {
       lines.push("", dateText(item.occurred_at) || "日付未登録");
       if (recap && recap !== note) lines.push(recap);
       if (note) lines.push(note);
+      const photos = conversationPhotoLabel(item);
+      if (photos) lines.push(`（${photos}）`);
     });
   }
   if (includeQuestions) {
@@ -672,21 +693,31 @@ async function checkConversationLinks() {
   state.linksAvailable=checks.every(result=>!result.error);
 }
 
+async function checkConversationPhotos() {
+  const { error } = await state.client.from("conversations").select("photo_paths").limit(0);
+  if (error && !["42703", "PGRST204"].includes(error.code)) throw error;
+  state.conversationPhotosAvailable = !error;
+}
+
+function conversationExtraColumns() {
+  return conversationLinkColumns() + (state.conversationPhotosAvailable ? ",photo_paths" : "");
+}
+
 async function selectAllConversations() {
   try {
-    const rows = await selectAll("conversations", `${conversationColumns},recap${conversationLinkColumns()}`, { order: "occurred_at", ascending: false });
+    const rows = await selectAll("conversations", `${conversationColumns},recap${conversationExtraColumns()}`, { order: "occurred_at", ascending: false });
     state.recapAvailable = true;
     return rows;
   } catch (error) {
     if (!String(error.message || "").includes("recap")) throw error;
     state.recapAvailable = false;
-    return selectAll("conversations", conversationColumns+conversationLinkColumns(), { order: "occurred_at", ascending: false });
+    return selectAll("conversations", conversationColumns + conversationExtraColumns(), { order: "occurred_at", ascending: false });
   }
 }
 
 async function selectPersonConversations(personId) {
   const client = state.client;
-  const links = conversationLinkColumns();
+  const links = conversationExtraColumns();
   async function fetchHistory(columns) {
     const rows = [];
     const ids = new Set();
@@ -755,6 +786,13 @@ async function downloadEncryptedBackup(event) {
     return;
   }
   const button = byId("backup-download");
+  const account = state.session.user.id;
+  const epoch = state.conversationEpoch;
+  function checkAccount() {
+    if (epoch !== state.conversationEpoch || state.session?.user?.id !== account || state.role !== "owner") {
+      throw new Error("ログイン状態が変わりました。");
+    }
+  }
   button.disabled = true;
   let url = null;
   try {
@@ -769,27 +807,40 @@ async function downloadEncryptedBackup(event) {
     ];
     const tables = {};
     for (const [table, key] of definitions) {
+      checkAccount();
       byId("backup-status").textContent = `${table} を取得中…`;
       tables[table] = await fetchBackupTable(
-        table, key, table === "topic_preferences" ? state.session.user.id : null,
+        table, key, table === "topic_preferences" ? account : null,
       );
     }
+    checkAccount();
     const counts = Object.fromEntries(definitions.map(([table]) => [table, tables[table].length]));
     const payload = {
       format: "people-notebook-data",
-      version: 2,
+      version: 3,
       exported_at: new Date().toISOString(),
       source_project: new URL(config.supabaseUrl).hostname.split(".")[0],
-      user_id: state.session.user.id,
+      user_id: account,
       counts,
       tables,
     };
-    payload.media = await collectPhotoMedia(tables.people, path => photoStore.download(path), person => {
+    payload.media = await collectPhotoMedia(tables.people, path => {
+      checkAccount();
+      return photoStore.download(path);
+    }, person => {
       byId("backup-status").textContent = `${person.canonical_name}の写真を取得中…`;
     });
+    payload.conversation_media = await collectConversationPhotoMedia(tables.conversations, path => {
+      checkAccount();
+      return conversationPhotos.download(path);
+    }, conversation => {
+      byId("backup-status").textContent = `${dateText(conversation.occurred_at)}の会話写真を取得中…`;
+    });
     validateBackupPayload(payload);
+    checkAccount();
     byId("backup-status").textContent = "暗号化中…";
     const envelope = await encryptBackup(payload, password);
+    checkAccount();
     const file = new Blob([JSON.stringify(envelope)], { type: "application/json" });
     if (file.size > 100 * 1024 * 1024) throw new Error("バックアップが100MBを超えています。写真の容量を小さくしてから再試行してください。");
     url = URL.createObjectURL(file);
@@ -799,7 +850,7 @@ async function downloadEncryptedBackup(event) {
     document.body.append(link);
     link.click();
     link.remove();
-    byId("backup-status").textContent = `写真${payload.media.length}枚を含めて保存しました。`;
+    byId("backup-status").textContent = `写真${payload.media.length + payload.conversation_media.length}枚を含めて保存しました。`;
   } catch (error) {
     byId("backup-status").textContent = `保存できませんでした：${message(error)}`;
   } finally {
@@ -953,7 +1004,7 @@ function createCardArtwork(person, {thumbnail=false,draftUrl=null,interactive=fa
 }
 
 function interestImage(icon,className) {
-  const image=el('img',className);image.src=icon.src.split('?')[0]+'?v=9-20261107-tag-icons';
+  const image=el('img',className);image.src=icon.src.split('?')[0]+'?v=9-20261127-photo-notes';
   image.alt=icon.label;image.width=40;image.height=40;image.loading='lazy';image.decoding='async';
   image.addEventListener('error',()=>{const fallback=el('span','interest-icon-fallback',icon.label);fallback.title=icon.label;image.replaceWith(fallback);});
   return image;
@@ -1250,7 +1301,7 @@ function renderMemoSearch() {
     return;
   }
   const matches = state.conversations.filter((row) =>
-    personById(row.person_id) && normalize(`${row.recap || ""} ${row.note || ""}`).includes(query),
+    personById(row.person_id) && normalize(`${row.recap || ""} ${row.note || ""} ${conversationPhotoLabel(row)}`).includes(query),
   );
   byId("memo-search-count").textContent = `${matches.length}件見つかりました${matches.length > 100 ? "（最初の100件を表示）" : ""}`;
   matches.slice(0, 100).forEach((row) => {
@@ -1748,10 +1799,87 @@ function compactPersonIdentity(detail) {
   return section;
 }
 
+function closeConversationPhoto() {
+  const viewer = byId("conversation-photo-viewer");
+  if (!viewer.open) return;
+  photoViewerRequest++;
+  viewer.close();
+  const image = byId("conversation-photo-full");
+  image.hidden = true;
+  image.removeAttribute("src");
+}
+
+async function openConversationPhoto(path, number) {
+  const viewer = byId("conversation-photo-viewer");
+  const image = byId("conversation-photo-full");
+  const status = byId("conversation-photo-viewer-status");
+  const request = ++photoViewerRequest;
+  image.hidden = true;
+  image.removeAttribute("src");
+  status.textContent = "写真を読み込み中…";
+  byId("conversation-photo-title").textContent = `会話の写真 ${number}`;
+  viewer.showModal();
+  try {
+    const source = await conversationPhotos.source(path);
+    if (!viewer.open || request !== photoViewerRequest) return;
+    image.src = source;
+    await image.decode();
+    if (!viewer.open || request !== photoViewerRequest) return;
+    image.hidden = false;
+    status.textContent = "";
+  } catch {
+    if (viewer.open && request === photoViewerRequest) status.textContent = "写真を読み込めませんでした。閉じてもう一度お試しください。";
+  }
+}
+
+function conversationPhotoGrid(paths) {
+  const grid = el("div", "conversation-photo-grid");
+  paths.forEach((path, index) => {
+    const number = index + 1;
+    const button = el("button", "conversation-photo-tile");
+    button.type = "button";
+    button.setAttribute("aria-label", `写真 ${number} を開く`);
+    button.addEventListener("click", () => openConversationPhoto(path, number));
+    const status = el("span", "photo-tile-status", "写真");
+    button.append(status);
+    const load = async () => {
+      try {
+        const source = await conversationPhotos.source(path);
+        if (!button.isConnected) return;
+        const image = el("img");
+        image.alt = "";
+        image.decoding = "async";
+        image.src = source;
+        await image.decode();
+        if (button.isConnected) button.replaceChildren(image);
+      } catch {
+        status.textContent = "再表示";
+      }
+    };
+    if (typeof IntersectionObserver === "undefined") void load();
+    else {
+      if (!conversationPhotoObserver) {
+        conversationPhotoObserver = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            conversationPhotoObserver.unobserve(entry.target);
+            if (entry.target.isConnected) void entry.target.loadPhoto();
+          }
+        }, { rootMargin: "160px" });
+      }
+      button.loadPhoto = load;
+      conversationPhotoObserver.observe(button);
+    }
+    grid.append(button);
+  });
+  return grid;
+}
+
 function renderDetail() {
   const detail = state.person;
   if (!detail) return;
   const target = byId("detail-body");
+  conversationPhotoObserver?.disconnect();
   clear(target);
   byId("detail-title").textContent = detail.person.canonical_name;
   byId("person-edit").hidden = !canEditPeople();
@@ -1862,9 +1990,14 @@ function renderDetail() {
       remove.addEventListener("click", () => deleteConversation(conversation));
       head.append(remove);
     }
-    const text=conversation.note || conversation.recap || '';
-    card.append(head,el('p','conversation-history-text',text.length>180?text.slice(0,180)+'…':text));
+    const text = conversation.note || conversation.recap || "";
+    card.append(head);
+    if (text) card.append(el("p", "conversation-history-text", text.length > 180 ? text.slice(0, 180) + "…" : text));
     if(text.length>180){const full=el('details','conversation-full');full.append(el('summary','','全文を読む'),el('p','conversation-history-text',text));card.append(full);}
+    if (conversation?.photo_paths?.length && conversationPhotos) {
+      const paths = conversationPhotoPaths(conversation);
+      if (paths.length) card.append(conversationPhotoGrid(paths));
+    }
     if(conversation.reply_quote){
       const previous=el('details','conversation-previous');
       previous.append(el('summary','','前の話を見る'),quoteBlock(conversation.reply_quote));
@@ -1899,6 +2032,8 @@ function renderDetail() {
 async function openPerson(personId) {
   if (!byId('composer').hidden) closeComposer();
   closeMemoExport();
+  closeConversationPhoto();
+  conversationPhotoObserver?.disconnect();
   closeAvatarEditor({restoreFocus:false, force:true});
   if (!byId("topic-picker").hidden) closeTopicPicker({restoreFocus:false, force:true});
   const request = ++state.detailRequest;
@@ -1988,6 +2123,8 @@ function closeDetail() {
   captureConversationDraft();
   state.detailRequest++;
   byId("person-detail").hidden = true;
+  closeConversationPhoto();
+  conversationPhotoObserver?.disconnect();
   closeMemoExport();
   closeAvatarEditor({restoreFocus:false, force:true});
   byId("composer").hidden = true;
@@ -2386,6 +2523,12 @@ function closeSessionOverlays() {
   state.conversationEpoch++;
   state.detailRequest++;
   document.activeElement?.blur?.();
+  welcome?.close();
+  closeConversationPhoto();
+  conversationPhotoObserver?.disconnect();
+  conversationPhotos?.clear();
+  photoDrafts.clear();
+  clearConversationPhotoPreviews();
   ['person-editor','person-detail','composer','backup-dialog'].forEach(id=>{byId(id).hidden=true;});
   closeAvatarEditor({restoreFocus:false, force:true});
   closeMemoExport();
@@ -2609,6 +2752,10 @@ function renderTags() {
 
 function resetComposer() {
   byId("conversation-form").reset();
+  state.editingConversationPhotos = null;
+  state.photoPreparation = null;
+  state.photoDraftNotice = "";
+  clearConversationPhotoPreviews();
   state.editingConversationId = null;
   state.conversationJob = null;
   state.replyingFollowUp = null;
@@ -2636,6 +2783,120 @@ function conversationScope() {
     state.editingConversationId || (state.replyingFollowUp ? `reply:${state.replyingFollowUp.follow_up_id}` : state.composerMode==='questions'?'questions':'new')] : null;
 }
 
+function currentPhotoDraft(scope) {
+  return scope ? photoDrafts.get(conversationDrafts.key(scope)) : undefined;
+}
+
+function composerPhotoItems(scope) {
+  if (!state.conversationPhotosAvailable || state.composerMode === "questions") return [];
+  const record = state.conversationJob?.conversation;
+  if (state.conversationJob?.photosReady && record && Object.hasOwn(record, "photo_paths")) {
+    const conversationId = record.conversation_id || state.editingConversationId;
+    return conversationPhotoPaths({ ...record, conversation_id: conversationId }).map(path => ({ path }));
+  }
+  return currentPhotoDraft(scope)?.items || initialConversationPhotos();
+}
+
+function initialConversationPhotos() {
+  const row = state.editingConversationPhotos;
+  return row?.photo_paths?.length ? conversationPhotoPaths(row).map(path => ({ path })) : [];
+}
+
+function clearConversationPhotoPreviews() {
+  for (const url of photoDraftUrls) URL.revokeObjectURL(url);
+  photoDraftUrls.clear();
+  byId("conversation-photo-drafts").replaceChildren();
+}
+
+function setComposerPhotos(scope, items) {
+  const key = conversationDrafts.key(scope);
+  const previous = photoDrafts.get(key);
+  const original = previous ? previous.original : state.editingConversationPhotos?.photo_paths ?? null;
+  photoDrafts.set(key, { original, items });
+  state.photoDraftNotice = "";
+  renderComposerPhotos();
+  captureConversationDraft();
+}
+
+function renderComposerPhotos() {
+  const section = byId("conversation-photo-section");
+  const available = state.conversationPhotosAvailable && state.composerMode !== "questions";
+  section.hidden = !available;
+  clearConversationPhotoPreviews();
+  if (!available) return;
+  const scope = conversationScope();
+  const items = composerPhotoItems(scope);
+  const target = byId("conversation-photo-drafts");
+  items.forEach((item, index) => {
+    const tile = el("div", "conversation-photo-draft");
+    const image = el("img");
+    image.alt = `写真 ${index + 1}`;
+    const unavailable = () => {
+      image.hidden = true;
+      tile.prepend(el("span", "photo-tile-status", "写真"));
+    };
+    image.addEventListener("error", unavailable, { once: true });
+    tile.append(image);
+    if (item.blob) {
+      const url = URL.createObjectURL(item.blob);
+      photoDraftUrls.add(url);
+      image.src = url;
+    } else {
+      conversationPhotos.source(item.path)
+        .then(url => { if (tile.isConnected) image.src = url; })
+        .catch(() => { if (tile.isConnected) unavailable(); });
+    }
+    const remove = el("button", "photo-remove-button", "×");
+    remove.type = "button";
+    remove.disabled = Boolean(state.conversationJob || state.photoPreparation);
+    remove.setAttribute("aria-label", `写真 ${index + 1} を外す`);
+    remove.addEventListener("click", () => {
+      setComposerPhotos(scope, items.filter((_, selected) => selected !== index));
+      const next = target.querySelectorAll(".photo-remove-button")[Math.min(index, items.length - 2)];
+      (next || byId("conversation-photo-add")).focus({ preventScroll: true });
+    });
+    tile.append(remove);
+    target.append(tile);
+  });
+  byId("conversation-photo-add").disabled = items.length >= MAX_CONVERSATION_PHOTOS || Boolean(state.photoPreparation || state.conversationJob);
+  byId("conversation-photo-status").textContent = state.photoDraftNotice;
+}
+
+async function addConversationPhotos(files) {
+  const scope = conversationScope();
+  if (!scope || !files.length || !canEditPeople() || !state.conversationPhotosAvailable ||
+      state.composerMode === "questions" || state.conversationJob || state.photoPreparation) return;
+  const items = composerPhotoItems(scope);
+  const room = MAX_CONVERSATION_PHOTOS - items.length;
+  if (files.length > room) {
+    state.photoDraftNotice = `追加できる写真はあと${room}枚です。`;
+    renderComposerPhotos();
+    return;
+  }
+  const request = {};
+  state.photoPreparation = request;
+  state.photoDraftNotice = "写真を準備中…";
+  renderComposerPhotos();
+  captureConversationDraft();
+  const prepared = [];
+  let failure = null;
+  for (const file of files) {
+    try {
+      const blob = await preparePhoto(file);
+      if (state.photoPreparation !== request) return;
+      prepared.push({ id: crypto.randomUUID(), blob });
+    } catch (error) {
+      failure = error;
+    }
+    if (state.photoPreparation !== request) return;
+  }
+  state.photoPreparation = null;
+  if (prepared.length) setComposerPhotos(scope, [...items, ...prepared]);
+  state.photoDraftNotice = failure ? message(failure) : "";
+  renderComposerPhotos();
+  captureConversationDraft();
+}
+
 function conversationDraftValue() {
   return {
     note: byId('conversation-note').value,
@@ -2646,6 +2907,7 @@ function conversationDraftValue() {
     askNext: Boolean(byId('conversation-ask-next').checked),
     composerMode: state.composerMode,
     job: state.conversationJob,
+    photosPending: Boolean(currentPhotoDraft(conversationScope())),
   };
 }
 
@@ -2653,11 +2915,11 @@ function captureConversationDraft() {
   const scope = conversationScope();
   if (!scope || byId('composer').hidden) return;
   const draft = conversationDraftValue();
-  const hasContent = draft.job || draft.note || draft.recap || draft.questions || draft.due || draft.tags.length || draft.askNext;
+  const hasContent = draft.job || draft.note || draft.recap || draft.questions || draft.due || draft.tags.length || draft.askNext || draft.photosPending;
   const durable = hasContent ? conversationDrafts.write(scope, draft) : conversationDrafts.remove(scope);
   byId('discard-conversation-draft').hidden = !hasContent;
   byId('conversation-fields').disabled = Boolean(draft.job);
-  byId('save-conversation').disabled = state.conversationSaving;
+  byId('save-conversation').disabled = state.conversationSaving || Boolean(state.photoPreparation);
   if (draft.job) {
     byId('save-conversation').textContent = state.conversationSaving ? '保存中…' : '保存を再試行';
     const progress = state.conversationSaving ? '保存中です。' : draft.job.conversationConfirmed
@@ -2671,6 +2933,9 @@ function captureConversationDraft() {
       ? '下書きはこのタブに保持します。再読み込み後も同じ人物から開けます。ログアウトすると削除します。'
       : '下書きはこの画面を開いている間のみ保持します。再読み込みやタブを閉じると失われます。';
   }
+  if (draft.photosPending && !draft.job?.photosReady) {
+    byId("conversation-save-status").textContent += " 保存前の写真の変更は再読み込みすると選び直しになります。";
+  }
   updateComposerControls();
 }
 
@@ -2683,11 +2948,16 @@ function restoreConversationDraft() {
     byId('follow-up-at').value = draft.due || '';
     state.selectedTags = new Set(Array.isArray(draft.tags) ? draft.tags : []);
     state.conversationJob = draft.job || null;
+    if (draft.photosPending && !currentPhotoDraft(scope) && !draft.job?.photosReady) {
+      state.conversationJob = null;
+      state.photoDraftNotice = "保存前に選んだ写真をもう一度選んでください。";
+    }
     byId('conversation-ask-next').checked=Boolean(draft.askNext);
     if(!state.replyingFollowUp && !state.editingConversationId && state.composerMode!=='questions')state.composerMode=draft.composerMode || (draft.questions?'legacy':'note');
     byId('recap-options').open = Boolean(draft.recap);
     renderTags();
   }
+  renderComposerPhotos();
   captureConversationDraft();
 }
 
@@ -2698,7 +2968,10 @@ function discardConversationDraft() {
     : 'この会話メモの下書きを破棄しますか？';
   if (!window.confirm(warning)) return;
   const scope = conversationScope();
-  if (scope) conversationDrafts.remove(scope);
+  if (scope) {
+    conversationDrafts.remove(scope);
+    photoDrafts.delete(conversationDrafts.key(scope));
+  }
   byId('composer').hidden = true;
   resetComposer();
 }
@@ -2707,6 +2980,7 @@ function clearConversationAccount() {
   state.conversationEpoch++;
   const user = state.session?.user?.id;
   if (user) conversationDrafts.clearAccount(config.supabaseUrl || '', user);
+  photoDrafts.clear();
   byId('composer').hidden = true;
   resetComposer();
   state.person = null;
@@ -2736,7 +3010,8 @@ function updateComposerControls() {
   byId('tag-list').hidden=state.composerMode==='questions';
   if(state.composerMode==='questions')byId('next-topics-section').hidden=false;
   byId('complete-without-note').hidden=!replying;
-  byId('complete-without-note').disabled=state.conversationSaving || Boolean(state.conversationJob) ||
+  byId('complete-without-note').disabled=state.conversationSaving || Boolean(state.conversationJob || state.photoPreparation) ||
+    composerPhotoItems(conversationScope()).length > 0 ||
     Boolean(byId('conversation-note').value.trim() || byId('conversation-recap').value.trim() || byId('conversation-ask-next').checked);
   byId('conversation-note-label').textContent=replying?'今回わかったこと':'話したこと';
   byId('conversation-ask-next-text').textContent=replying?'この続きも次回聞く':'次回聞く';
@@ -2771,6 +3046,7 @@ function openConversationEditor(conversation) {
   if (!canEditPeople()) return;
   if (!byId('composer').hidden) closeComposer();
   state.editingConversationId = conversation.conversation_id;
+  state.editingConversationPhotos = conversation;
   byId("composer-title").textContent = "会話メモを編集";
   byId("save-conversation").textContent = "変更を保存";
   byId("conversation-note").value = conversation.note || conversation.recap || '';
@@ -2827,7 +3103,7 @@ function openMemoExport(event) {
     const input = el("input");
     input.type = "checkbox";
     input.value = item.conversation_id;
-    const text = (String(item.note || "").trim() || String(item.recap || "").trim()).replace(/\s+/g, " ");
+    const text = (String(item.note || "").trim() || String(item.recap || "").trim() || conversationPhotoLabel(item)).replace(/\s+/g, " ");
     const excerpt = text.length > 72 ? text.slice(0, 72) + "…" : text;
     label.append(input, el("span", "", `${dateText(item.occurred_at) || "日付未登録"}　${excerpt}`));
     list.append(label);
@@ -3501,12 +3777,20 @@ async function deleteFollowUp(item) {
 async function deleteConversation(conversation) {
   if (!window.confirm("この会話メモを削除しますか？削除後は元に戻せません。"))
     return;
+  const epoch = state.conversationEpoch;
+  const photos = conversation?.photo_paths?.length ? conversationPhotoPaths(conversation) : [];
   try {
-    const { error } = await state.client
+    const { data, error } = await state.client
       .from("conversations")
       .delete()
-      .eq("conversation_id", conversation.conversation_id);
+      .eq("conversation_id", conversation.conversation_id)
+      .eq("person_id", conversation.person_id)
+      .select("conversation_id")
+      .maybeSingle();
     if (error) throw error;
+    if (epoch !== state.conversationEpoch) return;
+    if (!data) throw new Error("会話の削除を確認できませんでした。人物を開き直してください。");
+    void removeUnusedConversationPhotos(photos, () => epoch === state.conversationEpoch);
     state.conversations = state.conversations.filter(
       (row) => row.conversation_id !== conversation.conversation_id,
     );
@@ -3518,26 +3802,55 @@ async function deleteConversation(conversation) {
     if (state.person) renderDetail();
     toast("会話メモを削除しました");
   } catch (error) {
-    toast(message(error), true);
+    if (epoch === state.conversationEpoch) toast(message(error), true);
   }
 }
 
 function conversationStore() { return new SupabaseConversationStore(state.client); }
 
+async function removeUnusedConversationPhotos(paths, isCurrent) {
+  if (!conversationPhotos) return;
+  for (const path of paths) {
+    if (!isCurrent()) return;
+    try {
+      await conversationPhotos.removeIfUnused(path);
+    } catch {
+      console.warn("使用されていない会話写真の整理を完了できませんでした。");
+    }
+  }
+}
+
 async function saveConversation(event, {completeOnly=false}={}) {
   event.preventDefault();
-  if(!state.person || !canEditPeople() || state.conversationSaving)return;
+  if(!state.person || !canEditPeople() || state.conversationSaving || state.photoPreparation)return;
   const scope=conversationScope();if(!scope)return;
+  const photoKey = conversationDrafts.key(scope);
   if(!state.conversationJob) {
     try {
-      state.conversationJob=createConversationJob({
+      const editId = state.editingConversationId;
+      const attached = composerPhotoItems(scope);
+      const photoDraft = currentPhotoDraft(scope);
+      const hasPhotoFields = state.conversationPhotosAvailable && Boolean(attached.length || photoDraft);
+      const newConversationId = hasPhotoFields && !editId ? crypto.randomUUID() : undefined;
+      const recordId = editId || newConversationId;
+      const paths = hasPhotoFields ? attached.map(item => item.path || `${recordId}/${item.id}.jpg`) : undefined;
+      const originalPhotoPaths = hasPhotoFields && editId
+        ? (photoDraft ? photoDraft.original : state.editingConversationPhotos?.photo_paths ?? null) : undefined;
+      const job = createConversationJob({
         personId:state.person.person.person_id,note:byId('conversation-note').value,
         recap:byId('conversation-recap').value,tags:[...state.selectedTags],
-        questions:state.editingConversationId?[]:byId('next-topics').value.split(/\r?\n/),
-        due:byId('follow-up-at').value,editId:state.editingConversationId,
+        questions:editId?[]:byId('next-topics').value.split(/\r?\n/),
+        due:byId('follow-up-at').value,editId,
         reply:state.replyingFollowUp,askNext:Boolean(byId('conversation-ask-next').checked),
         completeOnly,linksAvailable:state.linksAvailable,hasRecap:state.recapAvailable,
+        ...(hasPhotoFields ? { newConversationId, photoPaths: paths } : {}),
+        ...(originalPhotoPaths !== undefined ? { originalPhotoPaths } : {}),
       });
+      if (hasPhotoFields) {
+        job.photoUploads = attached.flatMap((item, index) => item.blob ? [{ id: item.id, path: paths[index] }] : []);
+        job.photosReady = !job.photoUploads.length;
+      }
+      state.conversationJob = job;
     } catch(error) {toast(message(error),true);return;}
   }
   const job=state.conversationJob,client=state.client,epoch=state.conversationEpoch;
@@ -3552,12 +3865,33 @@ async function saveConversation(event, {completeOnly=false}={}) {
   state.conversationSaving=true;
   byId('discard-conversation-draft').disabled=true;
   captureConversationDraft();
+  let savingPhotos = false;
   try {
+    if (job.photoUploads?.length && !job.photosReady) {
+      savingPhotos = true;
+      const attachments = photoDrafts.get(photoKey)?.items || [];
+      for (const upload of job.photoUploads) {
+        if (!sameLogin()) return;
+        const blob = attachments.find(item => item.id === upload.id)?.blob;
+        if (!blob) throw new Error("写真をもう一度選んでください。");
+        await conversationPhotos.ensure(upload.path, blob);
+      }
+      if (!sameLogin()) return;
+      job.photosReady = true;
+      persistProgress();
+      savingPhotos = false;
+    }
     const result=await saveConversationJob(job,conversationStore(),{isActive:sameLogin,onProgress:persistProgress});
     if(!sameLogin())return;
     if(conversationDrafts.read(scope)?.job?.id===job.id)conversationDrafts.remove(scope);
+    photoDrafts.delete(photoKey);
+    if (job.originalPhotoPaths?.length && result.conversation) {
+      const current = new Set(conversationPhotoPaths(result.conversation));
+      void removeUnusedConversationPhotos(job.originalPhotoPaths.filter(path => !current.has(path)), sameLogin);
+    }
     if(isCurrent()) {
-      if(result.conversation)state.person.conversations=[result.conversation,...state.person.conversations.filter(row=>row.conversation_id!==result.conversation.conversation_id)];
+      if(result.conversation)state.person.conversations=[result.conversation,...state.person.conversations.filter(row=>row.conversation_id!==result.conversation.conversation_id)]
+        .sort((left, right) => Date.parse(right.occurred_at) - Date.parse(left.occurred_at));
       const ids=new Set(result.questions.map(row=>row.follow_up_id));
       state.person.followUps=[...result.questions,...state.person.followUps.filter(row=>!ids.has(row.follow_up_id) && row.follow_up_id!==result.completedId)];
       if(result.completedId)state.followUps=state.followUps.filter(row=>row.follow_up_id!==result.completedId);
@@ -3571,7 +3905,12 @@ async function saveConversation(event, {completeOnly=false}={}) {
     catch(error){toast(`保存は完了しました。一覧の更新に失敗しました。画面を再読み込みしてください：${message(error)}`,true);}
   } catch(error) {
     persistProgress();
-    if(sameLogin())toast(`${job.conversationConfirmed?'会話メモは保存済みです。残りの処理を完了できませんでした。':'保存の完了を確認できませんでした。'}内容を保持しています。「保存を再試行」を押してください：${message(error)}`,true);
+    if(sameLogin()) {
+      const status = savingPhotos ? "写真を保存できませんでした。"
+        : job.conversationConfirmed ? "会話メモは保存済みです。残りの処理を完了できませんでした。"
+        : "保存の完了を確認できませんでした。";
+      toast(`${status}内容を保持しています。「保存を再試行」を押してください：${message(error)}`, true);
+    }
   } finally {
     state.conversationSaving=false;
     byId('save-conversation').disabled=false;
@@ -3662,8 +4001,10 @@ async function handleSession(session) {
     byId("composer-open").hidden = !canEditPeople();
     showOnly("app-screen");
     await checkConversationLinks();
+    await checkConversationPhotos();
     await loadTopicPreferences();
     await loadDirectory();
+    welcome?.offer({ project: config.supabaseUrl, userId: session.user.id });
   } catch (error) {
     showOnly("auth-screen");
     byId("auth-message").textContent = message(error);
@@ -3765,6 +4106,28 @@ function bindEvents() {
   byId('complete-without-note').addEventListener('click',event=>saveConversation(event,{completeOnly:true}));
   byId('conversation-form').addEventListener('input', captureConversationDraft);
   byId('conversation-form').addEventListener('change', captureConversationDraft);
+  byId("conversation-photo-add").addEventListener("click", () => byId("conversation-photo-files").click());
+  byId("conversation-photo-files").addEventListener("change", event => {
+    const files = Array.from(event.target.files);
+    event.target.value = "";
+    void addConversationPhotos(files);
+  });
+  byId("conversation-form").addEventListener("paste", event => {
+    if (byId("conversation-photo-section").hidden || state.conversationJob || state.photoPreparation) return;
+    const clipboard = event.clipboardData;
+    const files = Array.from(clipboard?.files || []).filter(file => file.type.startsWith("image/"));
+    if (!files.length) return;
+    if (!clipboard.getData("text/plain")) event.preventDefault();
+    void addConversationPhotos(files);
+  });
+  byId("conversation-photo-close").addEventListener("click", closeConversationPhoto);
+  byId("conversation-photo-viewer").addEventListener("cancel", event => {
+    event.preventDefault();
+    closeConversationPhoto();
+  });
+  byId("welcome-open").addEventListener("click", () => {
+    if (state.session) welcome?.open({ project: config.supabaseUrl, userId: state.session.user.id });
+  });
   byId('discard-conversation-draft').addEventListener('click', discardConversationDraft);
   window.addEventListener('pagehide', captureConversationDraft);
   byId('conversation-tag-search').addEventListener('input',renderTags);
@@ -3824,6 +4187,8 @@ async function boot() {
     auth: { persistSession: true, detectSessionInUrl: true },
   });
   photoStore = new PhotoStore(state.client);
+  conversationPhotos = new ConversationPhotoStore(state.client);
+  welcome = bindWelcome(byId("welcome-dialog"));
   const updateViewport = () => {
     document.documentElement.style.setProperty('--visible-height',`${window.visualViewport?.height || window.innerHeight}px`);
     document.documentElement.style.setProperty('--visible-top',`${window.visualViewport?.offsetTop || 0}px`);

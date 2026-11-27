@@ -10,10 +10,11 @@
     <title>人物ネタ帳</title>
     <link rel="icon" type="image/png" sizes="512x512" href="./app-icon-rabbit-512.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./app-icon-rabbit-180.png" />
-    <link rel="manifest" href="./manifest.webmanifest?v=9-20261107-tag-icons" />
-    <link rel="stylesheet" href="./styles.css?v=9-20261107-tag-icons" />
+    <link rel="manifest" href="./manifest.webmanifest?v=9-20261127-photo-notes" />
+    <link rel="stylesheet" href="./styles.css?v=9-20261127-photo-notes" />
     <link rel="stylesheet" href="./theme-art.css?v=9-20261004" />
-    <link rel="stylesheet" href="./v9.css?v=9-20261107-tag-icons" />
+    <link rel="stylesheet" href="./v9.css?v=9-20261127-photo-notes" />
+    <link rel="stylesheet" href="./v9-refresh.css?v=9-20261127-photo-notes" />
   </head>
   <body>
     <main class="shell">
@@ -86,9 +87,10 @@
           <section class="card">
             <div class="section-heading people-heading">
               <h2>人物 <span id="people-count" class="muted"></span></h2>
-              <button id="person-add" class="quiet-button" type="button">
-                ＋ 追加
-              </button>
+              <div class="people-heading-actions">
+                <button id="welcome-open" class="quiet-button" type="button">使い方ガイド</button>
+                <button id="person-add" class="quiet-button" type="button">＋ 追加</button>
+              </div>
             </div>
             <div id="people-list" class="stack"></div>
             <button id="load-more" class="secondary full" type="button" hidden>
@@ -190,7 +192,7 @@
       <div class="backup-body">
         <section class="card">
           <h2>すべての人物データを保存</h2>
-          <p>人物、写真、所属、会話メモ、家族、出来事、次に聞くこと、あなたの話題設定を１つの暗号化ファイルに保存します。</p>
+          <p>人物、プロフィールと会話の写真、所属、会話メモ、家族、出来事、次に聞くこと、あなたの話題設定を1つの暗号化ファイルに保存します。</p>
           <p class="muted">パスワードを忘れると、このファイルを開けません。安全な場所に控えてください。</p>
           <form id="backup-form" class="backup-form">
             <label>バックアップ用パスワード<input id="backup-password" type="password" autocomplete="new-password" minlength="12" required /></label>
@@ -424,9 +426,18 @@
           ><span id="conversation-note-label">話したこと</span><textarea
             id="conversation-note"
             maxlength="5000"
-            placeholder="今回話した内容。会話履歴として残ります"
+            placeholder="今日話したこと、覚えておきたいこと"
           ></textarea>
         </label>
+        <div id="conversation-photo-section" class="conversation-photo-section" hidden>
+          <button id="conversation-photo-add" class="photo-add-button" type="button">
+            <span aria-hidden="true">＋</span> 写真を追加
+          </button>
+          <input id="conversation-photo-files" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple hidden />
+          <p class="field-hint">4枚まで。写真だけでも保存できます。</p>
+          <div id="conversation-photo-drafts" class="conversation-photo-drafts"></div>
+          <p id="conversation-photo-status" class="field-hint" role="status"></p>
+        </div>
         <label id="conversation-ask-next-label" class="ask-next-label">
           <input id="conversation-ask-next" type="checkbox" />
           <span><strong id="conversation-ask-next-text">次回聞く</strong><small>このメモを「次に聞くこと」にも表示します</small></span>
@@ -573,9 +584,18 @@
       </div>
     </section>
 
+    <dialog id="welcome-dialog" class="welcome-dialog"></dialog>
+    <dialog id="conversation-photo-viewer" class="conversation-photo-viewer" aria-labelledby="conversation-photo-title">
+      <header>
+        <h2 id="conversation-photo-title">会話の写真</h2>
+        <button id="conversation-photo-close" class="quiet-button" type="button">閉じる</button>
+      </header>
+      <img id="conversation-photo-full" alt="会話メモに添付された写真" hidden />
+      <p id="conversation-photo-viewer-status" role="status"></p>
+    </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <script src="./config.js"></script>
     <script src="./topics-data.js"></script>
-    <script type="module" src="./app.js?v=9-20261107-tag-icons"></script>
+    <script type="module" src="./app.js?v=9-20261127-photo-notes"></script>
   </body>
 </html>

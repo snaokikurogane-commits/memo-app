@@ -11,10 +11,11 @@ function database(seed={}) {
         ? value[key].replace(/Z$/,'+00:00') : roundTrip(value[key])]));
     return value;
   };
-  let loseNextInsert=false;
+  let loseNextInsert=false,loseNextUpdate=false;
   class Query {
     constructor(table){this.table=table;this.filters=[];this.op='read';}
-    eq(k,v){this.filters.push(r=>r[k]===v);return this;}
+    eq(k,v){this.filters.push(r=>k==='photo_paths'?JSON.stringify(r[k])===v:r[k]===v);return this;}
+    is(k,v){this.filters.push(r=>r[k]===v);return this;}
     in(k,vs){this.filters.push(r=>vs.includes(r[k]));return this;}
     select(){return this;}
     single(){this.one=true;return this;}
@@ -30,10 +31,11 @@ function database(seed={}) {
       }
       const selected=rows.filter(r=>this.filters.every(f=>f(r)));
       if(this.op==='update')selected.forEach(r=>Object.assign(r,this.row));
+      if(this.op==='update' && loseNextUpdate){loseNextUpdate=false;throw Error('response lost');}
       return {data:roundTrip(this.one?selected[0]||null:selected),error:null};
     }
   }
-  return {data,from:t=>new Query(t),loseNextInsert:()=>{loseNextInsert=true;}};
+  return {data,from:t=>new Query(t),loseNextInsert:()=>{loseNextInsert=true;},loseNextUpdate:()=>{loseNextUpdate=true;}};
 }
 
 test('backend timestamp formatting and JSONB key order preserve the confirmed conversation and quote',async()=>{
@@ -66,4 +68,20 @@ test('only the requested person and topic can be completed; repeated completion 
   await store.completeQuestion('f1','p1','2026-10-28T00:00:00Z');
   await store.completeQuestion('f1','p1','2026-10-29T00:00:00Z');
   assert.equal(db.data.follow_up_items[0].completed_at,'2026-10-28T00:00:00Z');
+});
+test('attachment edits compare the old JSON list and a lost response can be retried safely',async()=>{
+  const {SupabaseConversationStore}=await load(),photo='c1/12345678-1234-1234-1234-123456789abc.jpg';
+  const db=database({conversations:[{conversation_id:'c1',person_id:'p1',note:'old',photo_paths:[photo]}]}),store=new SupabaseConversationStore(db);
+  const row={note:'new',photo_paths:null};
+  await assert.rejects(store.saveConversation(row,'c1','p1',null),/確認/);
+  assert.equal(db.data.conversations[0].note,'old');
+  db.loseNextUpdate();await assert.rejects(store.saveConversation(row,'c1','p1',[photo]),/response lost/);
+  assert.equal((await store.saveConversation(row,'c1','p1',[photo])).note,'new');
+  assert.equal((await store.saveConversation({note:'with photo',photo_paths:[photo]},'c1','p1',null)).photo_paths[0],photo);
+});
+test('attachment writes require old paths on edits but legacy text-only calls preserve existing photos',async()=>{
+  const {SupabaseConversationStore}=await load(),photo='c1/12345678-1234-1234-1234-123456789abc.jpg';
+  const db=database({conversations:[{conversation_id:'c1',person_id:'p1',note:'old',photo_paths:[photo]}]}),store=new SupabaseConversationStore(db);
+  await assert.rejects(store.saveConversation({note:'new',photo_paths:null},'c1','p1'),/写真/);
+  assert.deepEqual((await store.saveConversation({note:'new'},'c1','p1')).photo_paths,[photo]);
 });

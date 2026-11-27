@@ -10,6 +10,7 @@ async function loadApp(sessionStorage) {
   const store=await import(pathToFileURL(join(__dirname,'../v9-preview/conversation-store.js')).href);
   const interests=await import(pathToFileURL(join(__dirname,'../v9-preview/interest-icons.js')).href);
   const presentation=await import(pathToFileURL(join(__dirname,'../v9-preview/person-presentation.js')).href);
+  const conversationPhotos=await import(pathToFileURL(join(__dirname,'../v9-preview/conversation-photos.js')).href);
   class Node {
     constructor(tag='div') {this.tagName=tag;this.children=[];this.listeners={};this.dataset={};this.style={};this.hidden=false;this.className='';this.value='';this.classList={add:(...names)=>{this.className+=' '+names.join(' ');},remove:(name)=>{this.className=this.className.split(' ').filter(item=>item!==name).join(' ');}};}
     get childNodes() {return this.children;}
@@ -24,9 +25,9 @@ async function loadApp(sessionStorage) {
     reset() {for (const id of ['conversation-note','conversation-recap','next-topics','follow-up-at']) if(elements.has(id)) elements.get(id).value='';}
   }
   const elements=new Map();
-  const context={...images,...family,...personAge,...tagLibrary,...drafts,...flow,...store,...interests,...presentation,window:{sessionStorage},document:{createElement:tag=>new Node(tag),getElementById:id=>{if (!elements.has(id)) elements.set(id,new Node());return elements.get(id);}},console,Set,Map,Intl,Date,URL,crypto:globalThis.crypto};
+  const context={...images,...family,...personAge,...tagLibrary,...drafts,...flow,...store,...interests,...presentation,...conversationPhotos,window:{sessionStorage},document:{createElement:tag=>new Node(tag),getElementById:id=>{if (!elements.has(id)) elements.set(id,new Node());return elements.get(id);}},console,Set,Map,Intl,Date,URL,crypto:globalThis.crypto};
   vm.createContext(context);
-  const source=readFileSync(join(__dirname,'../v9-preview/app.js'),'utf8').replace(/^import[^\r\n]*\r?\n/gm,'').replace(/\r?\nboot\(\);\s*$/,'');
+  const source=readFileSync(join(__dirname,'../v9-preview/app.js'),'utf8').replace(/^import\s+[^;]+;\r?\n/gm,'').replace(/\r?\nboot\(\);\s*$/,'');
   vm.runInContext(source,context);
   return {call:expression=>vm.runInContext(expression,context),context,elements};
 }

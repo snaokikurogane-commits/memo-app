@@ -62,3 +62,14 @@ test('encrypted backups retain reply chains and complete source quotes',async()=
   assert.equal(decoded.tables.conversations[1].reply_quote.text,'北海道へ');
   assert.equal(decoded.tables.follow_up_items[0].status,'completed');
 });
+test('v3 encryption retains both avatar and conversation media including photo-only notes',async()=>{
+  const {encryptBackup,decryptBackup,validateBackupPayload}=await mod(),p=payload(2);p.version=3;
+  const photo='c1/12345678-1234-1234-1234-123456789abc.jpg';
+  p.tables.conversations=[{conversation_id:'c1',person_id:'per_test',note:'',next_topic:'',photo_paths:[photo]}];p.counts.conversations=1;
+  p.conversation_media=[{path:photo,mime:'image/jpeg',base64:jpeg}];
+  assert.equal(validateBackupPayload(p),true);
+  assert.deepEqual(await decryptBackup(await encryptBackup(p,'test-password-2026'),'test-password-2026'),p);
+  for(const mutate of [q=>q.conversation_media=[],q=>delete q.conversation_media,q=>q.conversation_media.push(q.conversation_media[0]),q=>q.conversation_media[0].base64='/9j/2Q==',q=>q.tables.conversations[0].photo_paths=[photo,photo],q=>q.tables.conversations[0].conversation_id='other',q=>q.version=2,q=>q.conversation_media[0].path=photo.replace('c1/','unused/')]){
+    const q=structuredClone(p);mutate(q);assert.throws(()=>validateBackupPayload(q),/写真/);
+  }
+});

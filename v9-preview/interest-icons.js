@@ -1,4 +1,4 @@
-import {hobbyIllustrations} from './card-images.js?v=9-20261107-tag-icons';
+import {hobbyIllustrations} from './card-images.js?v=9-20261127-photo-notes';
 
 // Supplied square icons and the existing additions.
 const primary=[

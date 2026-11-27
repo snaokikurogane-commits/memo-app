@@ -1,4 +1,5 @@
-import {decryptBackup} from './backup-crypto.js?v=9-20261028-linked';
+import {decryptBackup} from './backup-crypto.js?v=9-20261127-photo-notes';
+import {conversationPhotoPaths} from './conversation-photos.js?v=9-20261127-photo-notes';
 import {personAgeSummary} from './person-age.js?v=9-20261006-age';
 import {verifyPhotoBlob} from './jpeg.js';
 let opened=null;
@@ -7,11 +8,12 @@ const byId=id=>document.getElementById(id);
 const labels={people:'人物',assignments:'所属履歴',conversations:'会話メモ',family_members:'家族',events:'出来事',follow_up_items:'次に聞くこと',topic_preferences:'自分の話題設定'};
 function node(tag,text,className='') {const element=document.createElement(tag);element.textContent=text;element.className=className;return element;}
 function clearPhotos() {for (const url of photoUrls.values()) URL.revokeObjectURL(url);photoUrls.clear();byId('reader-people').replaceChildren();}
-function photoSource(path) {
-  if (photoUrls.has(path)) return photoUrls.get(path);
-  const media=opened?.media?.find(item=>item.path===path);if (!media) return null;
+function photoSource(path,kind='avatar') {
+  const key=`${kind}:${path}`;
+  if (photoUrls.has(key)) return photoUrls.get(key);
+  const media=(kind==='conversation'?opened?.conversation_media:opened?.media)?.find(item=>item.path===path);if (!media) return null;
   const bytes=Uint8Array.from(atob(media.base64),char=>char.charCodeAt(0));
-  const url=URL.createObjectURL(new Blob([bytes],{type:media.mime}));photoUrls.set(path,url);return url;
+  const url=URL.createObjectURL(new Blob([bytes],{type:media.mime}));photoUrls.set(key,url);return url;
 }
 function photo(person,className) {
   const source=photoSource(person.card_image?.path);if (!source) return null;
@@ -42,7 +44,16 @@ function renderPeople() {
       opened.tables.follow_up_items.filter(row=>row.person_id===person.person_id && row.status==='open').forEach(row=>copy.append(node('p',row.source_quote?.text || row.body)));
       copy.append(node('h3','会話履歴'));
       opened.tables.conversations.filter(row=>row.person_id===person.person_id).forEach(row=>{
-        copy.append(node('p',`${String(row.occurred_at||'').slice(0,10)}\n${[row.recap,row.note].filter(Boolean).filter((value,index,array)=>array.indexOf(value)===index).join('\n')}`));
+        const paths=conversationPhotoPaths(row);
+        copy.append(node('p',`${String(row.occurred_at||'').slice(0,10)}\n${[row.recap,row.note].filter(Boolean).filter((value,index,array)=>array.indexOf(value)===index).join('\n') || (paths.length?'写真のメモ':'')}`));
+        for(const path of paths) {
+          const source=photoSource(path,'conversation');
+          if(!source){copy.append(node('p','会話の写真が見つかりません。','muted'));continue;}
+          const link=document.createElement('a');link.href=source;link.target='_blank';link.rel='noopener';
+          const image=document.createElement('img');image.src=source;image.alt='保存した会話の写真';image.loading='lazy';
+          image.style.cssText='display:block;max-width:100%;width:240px;height:auto;margin:8px 0;border-radius:12px';
+          link.append(image);copy.append(link);
+        }
         if(row.reply_quote){const quote=node('blockquote',`前の話 ${String(row.reply_quote.occurred_at || '').slice(0,10)}\n${row.reply_quote.text}`);copy.append(quote);}
       });
       copy.append(node('h3','家族・出来事'));
@@ -67,12 +78,12 @@ byId('reader-form').addEventListener('submit',async event=>{
     const file=byId('reader-file').files[0];
     if (!file || file.size>100*1024*1024) throw new Error('100MB以下のファイルを選んでください。');
     opened=await decryptBackup(JSON.parse(await file.text()),byId('reader-password').value);
-    for (const item of opened.media||[]) {
+    for (const item of [...(opened.media||[]),...(opened.conversation_media||[])]) {
       const bytes=Uint8Array.from(atob(item.base64),char=>char.charCodeAt(0));
       await verifyPhotoBlob(new Blob([bytes],{type:item.mime}));
     }
     byId('reader-meta').textContent=`作成日時：${new Date(opened.exported_at).toLocaleString('ja-JP')}　形式：v${opened.version}`;
-    byId('reader-counts').replaceChildren(...Object.entries(labels).map(([key,label])=>node('li',`${label}：${opened.counts[key]}件`)),node('li',`写真：${opened.media?.length||0}枚`));
+    byId('reader-counts').replaceChildren(...Object.entries(labels).map(([key,label])=>node('li',`${label}：${opened.counts[key]}件`)),node('li',`人物の写真：${opened.media?.length||0}枚`),node('li',`会話の写真：${opened.conversation_media?.length||0}枚`));
     byId('reader-search').value='';renderPeople();byId('reader-result').hidden=false;byId('reader-status').textContent='ファイルを確認できました。人物を選ぶと保存した内容を確認できます。';
   } catch(error) {opened=null;clearPhotos();byId('reader-status').textContent=error.message||'確認できませんでした。';}
   finally {byId('reader-password').value='';byId('reader-open').disabled=false;}

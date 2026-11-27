@@ -66,3 +66,14 @@ test('a confirmed draft from the previous release is read back without rewriting
   const result=await saveConversationJob(job,store);
   assert.equal(result.conversation.note,'旧版で保存済み');
 });
+test('photo-only notes use the stable ID, preserve original attachment CAS, and require words for ask-next',async()=>{
+  const {createConversationJob,saveConversationJob}=await load(),path='c1/12345678-1234-1234-1234-123456789abc.jpg';
+  const job=createConversationJob({personId:'p1',newConversationId:'c1',photoPaths:[path]},ids());
+  assert.equal(job.conversation.conversation_id,'c1');assert.equal(job.conversation.note,'');assert.deepEqual(job.conversation.photo_paths,[path]);
+  assert.throws(()=>createConversationJob({personId:'p1',newConversationId:'c1',photoPaths:[path],askNext:true},ids()),/入力/);
+  assert.throws(()=>createConversationJob({personId:'p1',newConversationId:'c2',photoPaths:[path]},ids()),/写真/);
+  const edit=createConversationJob({personId:'p1',editId:'c1',note:'写真を外す',photoPaths:[],originalPhotoPaths:[path]},ids());
+  let original;await saveConversationJob(edit,{async saveConversation(row,id,personId,old){original=old;return row;}});
+  assert.deepEqual(original,[path]);assert.equal(edit.conversation.photo_paths,null);
+  assert.equal(createConversationJob({personId:'p1',editId:'c1',note:'旧スキーマ'},ids()).conversation.photo_paths,undefined);
+});

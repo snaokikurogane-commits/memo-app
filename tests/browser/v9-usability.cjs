@@ -5,6 +5,7 @@ const {createServer}=require('node:http');
 const {readFile}=require('node:fs/promises');
 const {readFileSync}=require('node:fs');
 const {resolve,sep,extname,join}=require('node:path');
+const {pathToFileURL}=require('node:url');
 const {chromium}=require('playwright');
 const root=resolve(__dirname,'../..');
 let server,browser,origin;
@@ -33,7 +34,7 @@ before(async()=>{
   browser=await chromium.launch({headless:true,channel:process.env.PW_BROWSER_CHANNEL||'chrome'});
 });
 after(async()=>{await browser?.close();if(server)await new Promise(done=>server.close(done));});
-async function fixture(width=390){
+async function fixture(width=390,{showWelcome=false}={}){
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
   const page=await context.newPage();
   page.setDefaultTimeout(5000);
@@ -43,9 +44,109 @@ async function fixture(width=390){
     window.simulateKeyboard=(height,offsetTop)=>{Object.assign(viewport,{height,offsetTop});viewport.dispatchEvent(new Event('resize'));};
   });
   await page.goto(origin+'/v9-preview/');await page.locator('#people-list .person-card').first().waitFor();
+  if(!showWelcome && await page.locator('#welcome-skip').isVisible()) await page.locator('#welcome-skip').click();
   return {page,context};
 }
 async function editor(page){await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();await page.locator('#person-edit').click();}
+const samplePhoto={name:'sample.jpg',mimeType:'image/jpeg',buffer:Buffer.from(readFileSync(join(root,'tests/fixtures/tiny-jpeg.txt'),'utf8').trim(),'base64')};
+
+test('photo-only conversation survives upload failure and can be edited into a mixed memo',async()=>{
+  const {page,context}=await fixture();
+  try {
+    let failUpload=true;
+    await page.route('**/fixture-mode.json',route=>route.fulfill({json:{failConversationPhotoUpload:failUpload,legacyPhoto:true}}));
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    await page.locator('#composer-open').click();
+    await page.locator('#conversation-photo-files').setInputFiles(samplePhoto,{timeout:2000});
+    await page.locator('#conversation-photo-drafts img').waitFor();
+    const composerBounds = await page.locator('.composer-content').boundingBox();
+    for (const selector of ['#conversation-note', '#conversation-photo-section']) {
+      const inputBounds = await page.locator(selector).boundingBox();
+      assert.ok(inputBounds.x + inputBounds.width < composerBounds.x + composerBounds.width,
+        `${selector} must fit inside the composer: ${JSON.stringify(inputBounds)}`);
+    }
+    await page.locator('#composer-close').click();
+    await page.locator('#composer-open').click();
+    assert.equal(await page.locator('#conversation-photo-drafts img').count(),1);
+    if(process.env.UX_PROOF_DIR)await page.screenshot({path:join(process.env.UX_PROOF_DIR,'v9-photo-note-composer.png')});
+    await page.locator('#save-conversation').click();
+    await page.waitForFunction(()=>!document.querySelector('#save-conversation').disabled);
+    assert.equal(await page.locator('#composer').isVisible(),true);
+    assert.match(await page.locator('#toast').innerText(),/写真/);
+    failUpload=false;
+    await page.locator('#save-conversation').click();
+    await page.locator('#composer').waitFor({state:'hidden'});
+    const memo=page.locator('.conversation').filter({has:page.locator('.conversation-photo-grid')}).first();
+    const photo=memo.getByRole('button',{name:'写真 1 を開く',exact:true});
+    await photo.click();
+    await page.waitForFunction(()=>document.querySelector('#conversation-photo-full').naturalWidth>0);
+    await page.locator('#conversation-photo-close').click();
+    await memo.getByRole('button',{name:'編集',exact:true}).click();
+    await page.locator('#conversation-note').fill('写真を見ながら話したこと');
+    await page.locator('#conversation-note').evaluate((input, bytes)=>{
+      const clipboardData=new DataTransfer();
+      clipboardData.items.add(new File([Uint8Array.from(bytes)],'pasted.jpg',{type:'image/jpeg'}));
+      input.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+    },Array.from(samplePhoto.buffer));
+    await page.waitForFunction(()=>document.querySelectorAll('#conversation-photo-drafts img').length===2);
+    await page.locator('#conversation-photo-drafts').getByRole('button',{name:'写真 1 を外す',exact:true}).click();
+    await page.locator('#save-conversation').click();
+    await page.locator('#composer').waitFor({state:'hidden'});
+    assert.match(await memo.innerText(),/写真を見ながら話したこと/);
+    assert.equal(await memo.locator('.conversation-photo-grid button').count(),1);
+    await memo.scrollIntoViewIfNeeded();
+    if(process.env.UX_PROOF_DIR)await page.screenshot({path:join(process.env.UX_PROOF_DIR,'v9-photo-note-history.png')});
+    await page.getByRole('button',{name:'メモを書き出す',exact:true}).click();
+    const exported=await page.locator('#memo-export-preview').inputValue();
+    assert.match(exported,/写真を見ながら話したこと/);
+    assert.match(exported,/写真1枚/);
+    assert.doesNotMatch(exported,/\.jpg|blob:/);
+    await page.locator('#memo-export-close').click();
+    await page.locator('#detail-close').click();
+    await page.locator('#backup-open').click();
+    const password='a-fictional-test-password';
+    await page.locator('#backup-password').fill(password);
+    await page.locator('#backup-password-confirm').fill(password);
+    const download=page.waitForEvent('download',{timeout:10000});
+    await page.locator('#backup-download').click();
+    const file=await (await download).path();
+    const {decryptBackup}=await import(pathToFileURL(join(root,'v9-preview/backup-crypto.js')).href);
+    const payload=await decryptBackup(JSON.parse(await readFile(file,'utf8')),password);
+    assert.equal(payload.version,3);
+    assert.equal(payload.conversation_media.length,1);
+    const saved=payload.tables.conversations.find(row=>row.note==='写真を見ながら話したこと');
+    assert.deepEqual(saved.photo_paths,[payload.conversation_media[0].path]);
+  } finally {await context.close();}
+});
+
+test('the first-use guide is optional and the avatar edit frame is aligned at 320px',async()=>{
+  const {page,context}=await fixture(320,{showWelcome:true});
+  try {
+    const guide=page.locator('#welcome-dialog');
+    await guide.waitFor({timeout:2000});
+    if(process.env.UX_PROOF_DIR)await page.screenshot({path:join(process.env.UX_PROOF_DIR,'v9-welcome-guide.png')});
+    await guide.locator('#welcome-next').click();
+    await guide.locator('#welcome-nickname').fill('さくら');
+    await guide.locator('input[name="welcome-purpose"]').first().check();
+    await guide.locator('#welcome-next').click();
+    assert.match(await guide.innerText(),/さくら/);
+    await guide.locator('#welcome-finish').click();
+    await guide.waitFor({state:'hidden'});
+    await page.reload();
+    await page.locator('#people-list .person-card').first().waitFor();
+    assert.equal(await guide.isVisible(),false);
+    await page.locator('#welcome-open').click();
+    assert.equal(await guide.isVisible(),true);
+    await guide.locator('#welcome-skip').click();
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    const edit=page.getByRole('button',{name:'アイコンを編集',exact:true});
+    const frame=await edit.boundingBox(), avatar=await edit.locator('.person-avatar').boundingBox();
+    for(const key of ['width','height','x','y']) assert.ok(Math.abs(frame[key]-avatar[key])<1,`avatar frame ${key} should match`);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+    await edit.click();
+    assert.equal(await page.locator('#avatar-editor').isVisible(),true);
+  } finally {await context.close();}
+});
 test('person editor follows a panned keyboard viewport and hides the underlying detail',async()=>{
   const {page,context}=await fixture();try {
     await editor(page);await page.evaluate(()=>window.simulateKeyboard(380,120));

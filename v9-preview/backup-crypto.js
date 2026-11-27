@@ -80,11 +80,15 @@ export async function decryptBackup(envelope, password) {
 }
 
 export function validateBackupPayload(payload) {
+  const conversationPhotos=row=>{
+    try {return validateConversationPhotoPaths(row.photo_paths,row.conversation_id);}
+    catch {throw Error('バックアップの会話の写真の形式が正しくありません。');}
+  };
   const tables = [
     "people", "assignments", "conversations", "family_members",
     "events", "follow_up_items", "topic_preferences",
   ];
-  if (!payload || ![1, 2].includes(payload.version) || !payload.tables || !payload.counts) {
+  if (!payload || ![1, 2, 3].includes(payload.version) || !payload.tables || !payload.counts) {
     throw new Error("バックアップの内容が正しくありません。");
   }
   for (const table of tables) {
@@ -107,13 +111,15 @@ export function validateBackupPayload(payload) {
       throw Error('バックアップの会話の関連が正しくありません。');
   };
   for(const row of payload.tables.conversations){
+    const photos=conversationPhotos(row);
+    if(payload.version<3 && photos.length)throw Error('バックアップの会話の写真が含まれていません。');
     checkQuote(row.reply_quote);
     checkLink(row,row.reply_to_conversation_id,conversations.get(row.reply_to_conversation_id));
     checkLink(row,row.reply_to_follow_up_id,questions.get(row.reply_to_follow_up_id));
     if(row.reply_to_conversation_id && row.reply_to_conversation_id===row.conversation_id)throw Error('バックアップの会話の関連が正しくありません。');
   }
   for(const row of payload.tables.follow_up_items){checkQuote(row.source_quote);checkLink(row,row.source_conversation_id,conversations.get(row.source_conversation_id));}
-  if (payload.version === 2) {
+  if (payload.version >= 2) {
     if (!Array.isArray(payload.media)) throw new Error("バックアップの写真が含まれていません。");
     const paths = new Set();
     for (const item of payload.media) {
@@ -131,6 +137,22 @@ export function validateBackupPayload(payload) {
         throw new Error("バックアップの写真が不足しています。");
     }
   }
+  if(payload.version===3) {
+    if(!Array.isArray(payload.conversation_media))throw Error('バックアップの会話の写真が含まれていません。');
+    const wanted=new Set(payload.tables.conversations.flatMap(conversationPhotos));
+    const paths=new Set();
+    for(const item of payload.conversation_media) {
+      if(!item || !isConversationPhotoPath(item.path) || !wanted.has(item.path) || paths.has(item.path) ||
+        item.mime!=='image/jpeg' || typeof item.base64!=='string' || item.base64.length>1400000)
+        throw Error('バックアップの会話の写真の形式が正しくありません。');
+      let bytes;
+      try {bytes=fromBase64(item.base64);if(toBase64(bytes)!==item.base64)throw Error('base64');validateJpegBytes(bytes);}
+      catch {throw Error('バックアップの会話の写真の形式が正しくありません。');}
+      paths.add(item.path);
+    }
+    if(paths.size!==wanted.size)throw Error('バックアップの会話の写真が不足しています。');
+  }
   return true;
 }
 import {validateJpegBytes} from './jpeg.js';
+import {isConversationPhotoPath,validateConversationPhotoPaths} from './conversation-photos.js?v=9-20261127-photo-notes';
