@@ -53,10 +53,19 @@ class Query {
   delete() {this.operation='delete';return this;}
   async result() {
     const mode=await fetch('/fixture-mode.json',{cache:'no-store'}).then(r=>r.json()).catch(()=>({}));
+    if (mode.failDirectory && this.table==='people' && this.operation==='select') return {data:null,error:{message:'確認用：人物を読み込めません'}};
     if (mode.failPeople && this.table==='people' && this.operation!=='select') return {data:null,error:{message:'確認用：人物の保存に失敗しました'}};
     if (mode.failQuestions && this.table==='follow_up_items' && this.operation==='insert') return {data:null,error:{message:'確認用：質問の保存に失敗しました'}};
     if (mode.failCompletion && this.table==='follow_up_items' && this.operation==='update' && this.values?.status==='completed') return {data:null,error:{message:'確認用：完了状態の保存に失敗しました'}};
-    let rows=data[this.table]||[];let selected=rows.filter(row=>this.filters.every(filter=>filter(row)));
+    let rows=data[this.table]||[];
+    if (this.table==='people' && this.operation==='select') {
+      if (mode.emptyDirectory) rows=[];
+      if (mode.largeDirectory) rows=[...rows,...Array.from({length:506},(_,index)=>({
+        person_id:`extra-${index}`,canonical_name:`試験用の人物 ${index}`,active_status:'active',profile_tags:[],
+      }))];
+    }
+    if (this.table==='app_members' && mode.viewer) rows=rows.map(row=>({...row,role:'viewer'}));
+    let selected=rows.filter(row=>this.filters.every(filter=>filter(row)));
     if (this.operation==='insert') {
       selected=(Array.isArray(this.values)?this.values:[this.values]).map(values=>({...values,[keys[this.table]]:values[keys[this.table]]||crypto.randomUUID(),created_at:new Date().toISOString(),status:values.status||'open'}));
       const identity=this.options?.onConflict?.split(',') || [keys[this.table]];

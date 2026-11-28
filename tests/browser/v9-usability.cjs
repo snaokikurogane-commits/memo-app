@@ -1,41 +1,44 @@
 // Local, fictional data only. Run with NODE_PATH pointing to a Playwright install.
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
-const {createServer}=require('node:http');
 const {readFile}=require('node:fs/promises');
 const {readFileSync}=require('node:fs');
 const {resolve,sep,extname,join}=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {chromium}=require('playwright');
 const root=resolve(__dirname,'../..');
-let server,browser,origin;
+let browser;
+const origin='http://localhost:8799';
+async function serveFixture(route) {
+  try {
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/fixture-mode.json')return route.fulfill({json:{}});
+    if(path==='/v9-preview/config.js')return route.fulfill({
+      contentType:'text/javascript',
+      body:'window.PEOPLE_NOTEBOOK_CONFIG={supabaseUrl:"https://demo.supabase.co",supabaseAnonKey:"fictional-anon-key-for-local-testing"};',
+    });
+    const file=resolve(root,'.'+decodeURIComponent(path)+(path.endsWith('/')?'index.html':''));
+    if(!file.startsWith(root+sep))return route.fulfill({status:403});
+    let body=await readFile(file);
+    if(path==='/v9-preview/app.js')body=Buffer.from(body.toString().replace('https://esm.sh/@supabase/supabase-js@2','/tests/fixtures/v9-supabase.js'));
+    if(path==='/tests/fixtures/v9-supabase.js')body=Buffer.from(body.toString()
+      .replace("canonical_name:'佐藤 健太'","canonical_name:'（佐藤 健太）'")
+      .replace("profile_tags:['サッカー','同期','コーヒー']","profile_tags:['読書','登山','旅行','犬']")
+      .replace("card_image:{mode:'auto'}","card_image:{mode:'illustration',illustrationId:'parenting'}")
+      .replace('onAuthStateChange:()=>{}','onAuthStateChange:callback=>{window.expireFixtureSession=()=>callback("SIGNED_OUT",null);window.refreshFixtureSession=()=>callback("TOKEN_REFRESHED",{user:{id:"demo-user"}});}')
+      .replace("card_image:null,icon_style:'none'","card_image:{mode:'photo',path:'demo-long/00000000-0000-4000-8000-000000000000.jpg',x:.2,y:.8,zoom:2},icon_style:'none'"));
+    const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
+    return route.fulfill({body,contentType:(types[extname(file)]||'application/octet-stream')+'; charset=utf-8'});
+  } catch {return route.fulfill({status:404});}
+}
 before(async()=>{
-  server=createServer(async(req,res)=>{
-    try {
-      const path=new URL(req.url,'http://localhost').pathname;
-      if(path==='/fixture-mode.json'){res.setHeader('Content-Type','application/json');return res.end('{}');}
-      if(path==='/v9-preview/config.js'){res.setHeader('Content-Type','text/javascript');return res.end('window.PEOPLE_NOTEBOOK_CONFIG={supabaseUrl:"https://demo.supabase.co",supabaseAnonKey:"fictional-anon-key-for-local-testing"};');}
-      const file=resolve(root,'.'+decodeURIComponent(path)+(path.endsWith('/')?'index.html':''));
-      if(!file.startsWith(root+sep)){res.writeHead(403);return res.end();}
-      let body=await readFile(file);
-      if(path==='/v9-preview/app.js')body=Buffer.from(body.toString().replace('https://esm.sh/@supabase/supabase-js@2','/tests/fixtures/v9-supabase.js'));
-      if(path==='/tests/fixtures/v9-supabase.js')body=Buffer.from(body.toString()
-        .replace("canonical_name:'佐藤 健太'","canonical_name:'（佐藤 健太）'")
-        .replace("profile_tags:['サッカー','同期','コーヒー']","profile_tags:['読書','登山','旅行','犬']")
-        .replace("card_image:{mode:'auto'}","card_image:{mode:'illustration',illustrationId:'parenting'}")
-        .replace('onAuthStateChange:()=>{}','onAuthStateChange:callback=>{window.expireFixtureSession=()=>callback("SIGNED_OUT",null);}')
-        .replace("card_image:null,icon_style:'none'","card_image:{mode:'photo',path:'demo-long/00000000-0000-4000-8000-000000000000.jpg',x:.2,y:.8,zoom:2},icon_style:'none'"));
-      const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'};
-      res.setHeader('Content-Type',(types[extname(file)]||'application/octet-stream')+'; charset=utf-8');res.end(body);
-    } catch {res.writeHead(404);res.end();}
-  });
-  await new Promise(done=>server.listen(0,'127.0.0.1',done));
-  origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,channel:process.env.PW_BROWSER_CHANNEL||'chrome'});
 });
-after(async()=>{await browser?.close();if(server)await new Promise(done=>server.close(done));});
-async function fixture(width=390,{showWelcome=false}={}){
+after(async()=>{await browser?.close();});
+async function fixture(width=390,{showWelcome=false,version=9,mode=null,ready='#people-list .person-card'}={}){
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
+  await context.route(origin+'/**',serveFixture);
+  if(mode)await context.route('**/fixture-mode.json',route=>route.fulfill({json:mode}));
   const page=await context.newPage();
   page.setDefaultTimeout(5000);
   await page.addInitScript(()=>{
@@ -43,15 +46,158 @@ async function fixture(width=390,{showWelcome=false}={}){
     Object.defineProperty(window,'visualViewport',{configurable:true,value:viewport});
     window.simulateKeyboard=(height,offsetTop)=>{Object.assign(viewport,{height,offsetTop});viewport.dispatchEvent(new Event('resize'));};
   });
-  await page.goto(origin+'/v9-preview/');await page.locator('#people-list .person-card').first().waitFor();
+  await page.goto(origin+`/v${version}-preview/`);await page.locator(ready).first().waitFor();
   if(!showWelcome && await page.locator('#welcome-skip').isVisible()) await page.locator('#welcome-skip').click();
   return {page,context};
 }
 async function editor(page){await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();await page.locator('#person-edit').click();}
 const samplePhoto={name:'sample.jpg',mimeType:'image/jpeg',buffer:Buffer.from(readFileSync(join(root,'tests/fixtures/tiny-jpeg.txt'),'utf8').trim(),'base64')};
 
-test('photo-only conversation survives upload failure and can be edited into a mixed memo',async()=>{
-  const {page,context}=await fixture();
+test('V10 opens a short guide and provides topic pickup in the person detail',async()=>{
+  const {page,context}=await fixture(390,{version:10,showWelcome:true});
+  try {
+    const guide=page.locator('#welcome-dialog');
+    await guide.getByRole('button',{name:'人物を見る',exact:true}).waitFor();
+    if(process.env.V10_PROOF_DIR)await page.screenshot({path:join(process.env.V10_PROOF_DIR,'v10-guide.png')});
+    await guide.getByRole('button',{name:'人物を見る',exact:true}).click();
+    await page.reload();
+    await page.locator('#people-list .person-card').first().waitFor();
+    assert.equal(await guide.isVisible(),false);
+    if(process.env.V10_PROOF_DIR)await page.screenshot({path:join(process.env.V10_PROOF_DIR,'v10-people.png')});
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    assert.deepEqual(await page.locator('#detail-body > section h2').allTextContents().then(x=>x.slice(0,3)),
+      ['前回の話','会う前のメモ','最近の会話履歴']);
+    if(process.env.V10_PROOF_DIR)await page.screenshot({path:join(process.env.V10_PROOF_DIR,'v10-person.png')});
+    await page.getByRole('button',{name:'話題を探す',exact:true}).click();
+    const options=page.locator('#topic-list .topic-option');
+    assert.equal(await options.count(),3);
+    assert.match(await options.first().innerText(),/のタグから/);
+    await options.first().getByRole('button',{name:'お気に入りに追加'}).click();
+    await options.first().getByRole('button',{name:'お気に入りから外す'}).waitFor();
+    await options.first().getByRole('button',{name:/を選択$/}).click();
+    await page.getByRole('button',{name:'会う前のメモに追加',exact:true}).click();
+    await page.locator('#topic-picker').waitFor({state:'hidden'});
+    await page.locator('#detail-close').click();
+    await page.getByRole('button',{name:'話題',exact:true}).click();
+    await page.locator('#topic-search').fill('洗いたてのシーツ');
+    await options.filter({hasText:'洗いたてのシーツで感じること'}).waitFor();
+  } finally {await context.close();}
+});
+
+test('V10 filters and completes only the selected memos and makes the change reversible',async()=>{
+  const {page,context}=await fixture(320,{version:10});
+  try {
+    await page.getByRole('button',{name:'その他',exact:true}).click();
+    await page.getByRole('button',{name:'メモを整理',exact:true}).click();
+    await page.locator('#follow-up-search').fill('佐藤 健太');
+    const rows=page.locator('#follow-up-list .organize-row');
+    assert.equal(await rows.count(),2);
+    await rows.first().locator('input').check();
+    await page.evaluate(()=>window.refreshFixtureSession());
+    assert.equal(await rows.first().locator('input').isChecked(),true);
+    await page.locator('#follow-up-search').fill('コーヒー豆');
+    assert.equal(await rows.count(),1);
+    assert.equal(await rows.first().locator('input').isChecked(),false);
+    await rows.first().locator('input').check();
+    await page.locator('#follow-up-complete').click();
+    await page.locator('#follow-up-undo').waitFor();
+    assert.match(await page.locator('#follow-up-result').innerText(),/1件/);
+    assert.equal(await rows.count(),0);
+    await page.locator('#follow-up-undo').click();
+    await rows.first().waitFor();
+    await page.locator('#follow-up-search').clear();
+    assert.equal(await rows.count(),3);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+  } finally {await context.close();}
+});
+
+test('V10 returns to its preview after the registered V9 OAuth callback',async()=>{
+  const context=await browser.newContext();
+  await context.route(origin+'/**',serveFixture);
+  await context.addInitScript(()=>{
+    if (location.pathname === '/v9-preview/' && location.hash.includes('access_token=')) {
+      sessionStorage.setItem('people-notebook:oauth-return:v10',String(Date.now()));
+    }
+  });
+  try {
+    const page=await context.newPage();
+    await page.goto(origin+'/v9-preview/#access_token=fixture');
+    await page.waitForURL(origin+'/v10-preview/',{timeout:3000});
+    assert.equal(new URL(page.url()).hash,'');
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('people-notebook:oauth-return:v10')),null);
+  } finally {await context.close();}
+});
+
+test('V10 can search a large directory, shows an empty result, and fits long names',async()=>{
+  const {page,context}=await fixture(320,{version:10,mode:{largeDirectory:true}});
+  try {
+    assert.equal(await page.locator('#people-count').innerText(),'510人');
+    assert.equal(await page.locator('#people-list .person-card').count(),50);
+    await page.locator('#search').fill('試験用の人物 505');
+    assert.equal(await page.locator('#people-count').innerText(),'1人');
+    await page.locator('#search').fill('検索対象なし');
+    assert.match(await page.locator('#people-list').innerText(),/該当する人物がいません/);
+    await page.locator('#search').fill('アレクサンドラ');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+    await page.locator('#people-list .person-card').click();
+    assert.match(await page.locator('.compact-person-assignment').innerText(),/地域まちづくり協議会/);
+    assert.equal(await page.evaluate(()=>document.querySelector('#detail-body').scrollWidth),320);
+  } finally {await context.close();}
+});
+
+test('V10 starts with a direct add for new editors and hides writes for viewers',async()=>{
+  const empty=await fixture(320,{version:10,mode:{emptyDirectory:true},ready:'#welcome-dialog',showWelcome:true});
+  try {
+    await empty.page.getByRole('button',{name:'最初の人物を追加'}).click();
+    await empty.page.locator('#person-editor').waitFor();
+  } finally {await empty.context.close();}
+  const {page,context}=await fixture(390,{version:10,mode:{viewer:true}});
+  try {
+    assert.equal(await page.locator('#person-add').isVisible(),false);
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    assert.equal(await page.locator('#composer-open').isVisible(),false);
+    await page.getByRole('button',{name:'話題を探す',exact:true}).click();
+    assert.equal(await page.locator('#topic-add-selected').isVisible(),false);
+    assert.ok(await page.locator('#topic-list .topic-copy-button').count());
+    await page.locator('#topic-picker-close').click();
+    await page.locator('#detail-close').click();
+    await page.getByRole('button',{name:'その他',exact:true}).click();
+    await page.getByRole('button',{name:'メモを整理',exact:true}).click();
+    assert.equal(await page.locator('#follow-up-list input').count(),0);
+    assert.equal(await page.locator('#follow-up-complete').isVisible(),false);
+  } finally {await context.close();}
+});
+
+test('V10 retries after a directory error',async()=>{
+  const {page,context}=await fixture(390,{version:10,mode:{failDirectory:true},ready:'#directory-retry'});
+  try {
+    assert.match(await page.locator('#directory-status').innerText(),/読み込めませんでした/);
+    await page.route('**/fixture-mode.json',route=>route.fulfill({json:{}}));
+    await page.locator('#directory-retry').click();
+    await page.locator('#people-list .person-card').first().waitFor();
+    assert.equal(await page.locator('#directory-status').isVisible(),false);
+  } finally {await context.close();}
+});
+
+test('V10 writes the continuation of an existing follow-up into the history',async()=>{
+  const {page,context}=await fixture(390,{version:10});
+  try {
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    const memo=page.getByRole('button',{name:'サッカー観戦はどうでしたか？',exact:true});
+    await memo.click();
+    assert.match(await page.locator('#composer').innerText(),/サッカー観戦はどうでしたか/);
+    await page.locator('#conversation-note').fill('雨で試合が延期になった。');
+    await page.locator('#save-conversation').click();
+    await page.locator('#composer').waitFor({state:'hidden'});
+    assert.equal(await memo.count(),0);
+    const record=page.locator('.conversation').filter({hasText:'雨で試合が延期になった。'});
+    await record.getByText('前の話を見る').click();
+    assert.match(await record.innerText(),/サッカー観戦はどうでしたか/);
+  } finally {await context.close();}
+});
+
+for (const version of [9,10]) test(`V${version} photo-only conversation survives upload failure and can be edited into a mixed memo`,async()=>{
+  const {page,context}=await fixture(390,{version});
   try {
     let failUpload=true;
     await page.route('**/fixture-mode.json',route=>route.fulfill({json:{failConversationPhotoUpload:failUpload,legacyPhoto:true}}));
@@ -103,6 +249,7 @@ test('photo-only conversation survives upload failure and can be edited into a m
     assert.doesNotMatch(exported,/\.jpg|blob:/);
     await page.locator('#memo-export-close').click();
     await page.locator('#detail-close').click();
+    if(version===10)await page.getByRole('button',{name:'その他',exact:true}).click();
     await page.locator('#backup-open').click();
     const password='a-fictional-test-password';
     await page.locator('#backup-password').fill(password);

@@ -15,6 +15,8 @@ const cleanPurpose = value => PURPOSES.some(item => item.id === value) ? value :
 const scopeKey = ({project, userId} = {}) => typeof project === 'string' && project && typeof userId === 'string' && userId
   ? `people-notebook:welcome:v1:${JSON.stringify([project, userId])}` : null;
 
+export { PURPOSES, cleanNickname, cleanPurpose, escapeHTML, scopeKey };
+
 export function bindWelcome(dialog) {
   if (!dialog || typeof dialog.showModal !== 'function') throw new TypeError('案内用のdialogが必要です。');
   const memory = new Map();

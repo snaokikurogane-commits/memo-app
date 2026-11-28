@@ -14,6 +14,10 @@ import {
 import { bindWelcome } from "./welcome.js?v=9-20261127-photo-notes";
 
 const config = window.PEOPLE_NOTEBOOK_CONFIG || {};
+const v10 = document.body?.dataset?.layout === "v10";
+const v10OAuthReturn = "people-notebook:oauth-return:v10";
+const organizePageSize = 50;
+const organizer = { page: 0, ids: new Set(), pending: false, completed: null };
 const standardTopics = [
   {
     id: "standard-work-start",
@@ -216,6 +220,7 @@ const state = {
   editorTagCategory: 'all',
   conversationTagCategory: 'all',
   handlingSession: false,
+  directoryStatus: "loading",
 };
 
 function topicControls() {
@@ -516,7 +521,11 @@ function topicMatchesProfile(topic) {
   if (state.topicPickerMode === "browse") return true;
   if (!topic.requiredTags.length) return true;
   const profileTags = profileTagSet();
-  return topic.requiredTags.some((tag) => profileTags.has(tag));
+  return topic.requiredTags.some((tag) => {
+    if (profileTags.has(tag)) return true;
+    const icon = v10 && interestIconForTag(tag);
+    return icon && [...profileTags].some(value => interestIconForTag(value)?.id === icon.id);
+  });
 }
 
 function topicSearchText(topic) {
@@ -1080,9 +1089,50 @@ function renderPeople() {
     .forEach((person) =>
       target.append(personCard(person, person.latestConversation)),
     );
-  if (!people.length)
-    target.append(el("div", "empty", "該当する人物がいません"));
+  if (!people.length) {
+    const text = v10 && !query ? "人物はまだ登録されていません" : "該当する人物がいません";
+    target.append(el("div", "empty", text));
+  }
   byId("load-more").hidden = people.length <= state.peopleLimit;
+}
+
+async function loadPreviewDirectory() {
+  state.directoryStatus = "loading";
+  const status = byId("directory-status");
+  const retry = byId("directory-retry");
+  const nav = byId("navigation");
+  const epoch = state.conversationEpoch;
+  status.textContent = "人物を読み込み中…";
+  status.hidden = false;
+  retry.hidden = true;
+  nav.inert = true;
+  byId("search").disabled = true;
+  byId("person-add").disabled = true;
+  byId("people-count").textContent = "";
+  byId("load-more").hidden = true;
+  clear(byId("people-list"));
+  try {
+    await checkConversationLinks();
+    await checkConversationPhotos();
+    await loadTopicPreferences();
+    if (epoch !== state.conversationEpoch) return false;
+    await loadDirectory();
+    if (epoch !== state.conversationEpoch) return false;
+    state.directoryStatus = "ready";
+    status.hidden = true;
+    nav.inert = false;
+    byId("search").disabled = false;
+    byId("person-add").disabled = false;
+    welcome?.offer({ project: config.supabaseUrl, userId: state.session.user.id });
+    return true;
+  } catch (error) {
+    if (epoch !== state.conversationEpoch) return false;
+    state.directoryStatus = "error";
+    status.textContent = "人物を読み込めませんでした。再読み込みできます。";
+    byId("sync-state").textContent = message(error);
+    retry.hidden = false;
+    return false;
+  }
 }
 
 function followUpSort(left, right) {
@@ -1251,6 +1301,10 @@ function followUpCard(item, showPerson = false, selectable = false) {
 }
 
 function renderFollowUps() {
+  if (v10) {
+    renderMemoOrganizer();
+    return;
+  }
   const target = byId("follow-up-list");
   clear(target);
   const todayDate = new Date();
@@ -1279,6 +1333,125 @@ function renderFollowUps() {
   byId("follow-up-summary").textContent = `期限切れ ${counts.overdue}件 · 今日 ${counts.today}件 · 今週 ${counts.week}件`;
   if (!openItems.length)
     target.append(el("div", "empty", "次に聞くことはありません"));
+}
+
+function organizerResults() {
+  const query = normalize(byId("follow-up-search").value);
+  const people = new Map(state.directory.map(person => [person.person_id, person]));
+  return state.followUps
+    .filter(item => item.status === "open" && people.has(item.person_id))
+    .map(item => ({ item, person: people.get(item.person_id), text: followUpQuote(item).text }))
+    .filter(({ person, text }) => !query || [person.canonical_name, person.name_kana, text].some(
+      value => normalize(value).includes(query),
+    ))
+    .sort((a, b) => followUpSort(a.item, b.item));
+}
+
+function renderMemoOrganizer() {
+  const results = organizerResults();
+  const start = organizer.page * organizePageSize;
+  const pages = Math.max(1, Math.ceil(results.length / organizePageSize));
+  organizer.page = Math.min(organizer.page, pages - 1);
+  const pageStart = organizer.page * organizePageSize;
+  const rows = results.slice(pageStart, pageStart + organizePageSize);
+  const editable = canEditPeople();
+  byId("follow-up-summary").textContent = results.length
+    ? `未完了 ${results.length}件${pages > 1 ? `（${pageStart + 1}–${pageStart + rows.length}件目）` : ""}`
+    : byId("follow-up-search").value.trim() ? "条件に合うメモがありません" : "未完了のメモはありません";
+  const target = byId("follow-up-list");
+  clear(target);
+  if (start !== pageStart) organizer.ids.clear();
+  const visibleIds = new Set(rows.map(({ item }) => item.follow_up_id));
+  for (const id of organizer.ids) if (!visibleIds.has(id)) organizer.ids.delete(id);
+  for (const { item, person, text } of rows) {
+    const row = el("article", "organize-row");
+    const choice = el(editable ? "label" : "div", "organize-choice");
+    if (editable) {
+      const input = el("input");
+      input.type = "checkbox";
+      input.value = item.follow_up_id;
+      input.disabled = organizer.pending;
+      input.checked = organizer.ids.has(input.value);
+      choice.append(input);
+    }
+    const copy = el("span", "organize-copy");
+    copy.append(el("strong", "", person.canonical_name), el("span", "", text));
+    if (item.due_at) copy.append(el("time", "muted", dateText(item.due_at)));
+    choice.append(copy);
+    row.append(choice);
+    target.append(row);
+  }
+  byId("follow-up-tools").hidden = !editable || rows.length === 0;
+  syncOrganizerSelection();
+  byId("follow-up-pagination").hidden = pages === 1;
+  byId("follow-up-page").textContent = `${organizer.page + 1} / ${pages}`;
+  byId("follow-up-prev").disabled = organizer.pending || organizer.page === 0;
+  byId("follow-up-next").disabled = organizer.pending || organizer.page + 1 === pages;
+  byId("follow-up-search").disabled = organizer.pending;
+  byId("follow-up-undo").disabled = organizer.pending;
+}
+
+function syncOrganizerSelection() {
+  const inputs = [...byId("follow-up-list").querySelectorAll("input")];
+  const count = organizer.ids.size;
+  byId("follow-up-selection-count").textContent = `${count}件を選択中`;
+  byId("follow-up-select-page").textContent = count === inputs.length && count
+    ? "選択を解除" : "このページを選択";
+  byId("follow-up-select-page").disabled = organizer.pending || !inputs.length;
+  byId("follow-up-complete").disabled = organizer.pending || !count;
+}
+
+async function saveOrganizedMemos(undo = false) {
+  if (!canEditPeople() || organizer.pending) return;
+  const previous = organizer.completed;
+  const ids = undo ? previous?.ids : [...organizer.ids];
+  if (!ids?.length) return;
+  const epoch = state.conversationEpoch;
+  const current = () => epoch === state.conversationEpoch;
+  const timestamp = new Date().toISOString();
+  organizer.pending = true;
+  renderMemoOrganizer();
+  let completed = false;
+  try {
+    let query = state.client.from("follow_up_items").update({
+      status: undo ? "open" : "completed", completed_at: undo ? null : timestamp,
+    }).in("follow_up_id", ids).eq("status", undo ? "completed" : "open");
+    if (undo) query = query.eq("completed_at", previous.timestamp);
+    const { data, error } = await query.select(followUpColumns());
+    if (!current()) return;
+    if (error) throw error;
+    const changedIds = data.map(row => row.follow_up_id);
+    removeFollowUpsFromState(changedIds);
+    if (undo) state.followUps.unshift(...data);
+    organizer.ids.clear();
+    organizer.completed = !undo && changedIds.length ? { ids: changedIds, timestamp } : null;
+    byId("follow-up-undo-panel").hidden = false;
+    byId("follow-up-undo").hidden = !organizer.completed;
+    byId("follow-up-result").textContent = changedIds.length
+      ? undo ? `${changedIds.length}件を元に戻しました` : `${changedIds.length}件を「聞いた」にしました`
+      : "更新できるメモがありませんでした";
+    completed = true;
+    if (changedIds.length !== ids.length) {
+      try {
+        const latest = await state.client.from("follow_up_items").select(followUpColumns()).in("follow_up_id", ids);
+        if (current() && !latest.error) {
+          removeFollowUpsFromState(ids);
+          state.followUps.unshift(...latest.data);
+        }
+      } catch { /* A future refresh can pick up other clients' changes. */ }
+    }
+  } catch (error) {
+    if (current()) toast(message(error), true);
+  } finally {
+    if (current()) {
+      organizer.pending = false;
+      renderMemoOrganizer();
+      if (completed && !byId("view-follow-ups").hidden) {
+        const focus = organizer.completed ? byId("follow-up-undo") : byId("follow-up-search");
+        focus.focus({ preventScroll: true });
+      }
+    }
+  }
 }
 
 function renderRecent() {
@@ -1764,9 +1937,17 @@ function renderProfileDetails(detail) {
 
 function renderPrepCard(detail) {
   const card = el("section", "card prep-card");
-  card.append(el("h2", "", "会う前に確認"));
+  if (v10) {
+    const heading = el("div", "section-heading");
+    const topics = detailSectionButton("話題を探す", openTopicPicker);
+    topics.classList.add("topic-library-button");
+    topics.setAttribute("aria-label", "話題を探す");
+    heading.append(el("h2", "", "前回の話"), topics);
+    card.append(heading);
+  } else {
+    card.append(el("h2", "", "会う前に確認"), el("strong", "prep-label", "前回の話"));
+  }
   const latest = detail.conversations.find((item) => conversationRecap(item));
-  card.append(el("strong", "prep-label", "前回の話"));
   card.append(el("p", "prep-date", latest ? dateText(latest.occurred_at) : "会話記録はまだありません"));
   if (latest) card.append(el("p", "prep-recap", conversationRecap(latest)));
   return card;
@@ -1892,7 +2073,7 @@ function renderDetail() {
   const followUpHead = el("div", "section-heading");
   const followUpTitle = el("div", "section-title-with-count");
   followUpTitle.append(
-    el("h2", "", "次に聞くこと"),
+    el("h2", "", v10 ? "会う前のメモ" : "次に聞くこと"),
     el("span", "count-pill", `${openFollowUps.length}件`),
   );
   followUpHead.append(followUpTitle);
@@ -1930,7 +2111,8 @@ function renderDetail() {
     const addDirectly = el("button", "secondary", "自分で入力");
     addDirectly.type = "button";
     addDirectly.addEventListener("click", () => openComposer("next-topics"));
-    addActions.append(chooseTopic, addDirectly);
+    if (!v10) addActions.append(chooseTopic);
+    addActions.append(addDirectly);
     followUps.append(addActions);
   }
   if (state.followUpSelectionMode && openFollowUps.length) {
@@ -1944,7 +2126,7 @@ function renderDetail() {
     followUps.append(followUpCard(item, false, state.followUpSelectionMode)),
   );
   if (!openFollowUps.length) {
-    followUps.append(el("div", "empty", "次に聞くことはありません"));
+    followUps.append(el("div", "empty", v10 ? "会う前のメモはまだありません" : "次に聞くことはありません"));
   } else if (openFollowUps.length > 3 && !state.followUpSelectionMode) {
     followUps.append(
       detailSectionButton(
@@ -2978,6 +3160,14 @@ function discardConversationDraft() {
 
 function clearConversationAccount() {
   state.conversationEpoch++;
+  if (v10) {
+    organizer.page = 0;
+    organizer.ids.clear();
+    organizer.pending = false;
+    organizer.completed = null;
+    byId("follow-up-search").value = "";
+    byId("follow-up-undo-panel").hidden = true;
+  }
   const user = state.session?.user?.id;
   if (user) conversationDrafts.clearAccount(config.supabaseUrl || '', user);
   photoDrafts.clear();
@@ -3178,6 +3368,24 @@ function relationshipLabel(value) {
 function visibleTopics() {
   const query = normalize(topicControls().query);
   const currentMonth = `${new Date().getMonth() + 1}月`;
+  if (v10 && state.topicPickerMode === "add" && !query && topicControls().tab === "recommended") {
+    const tags = interestsForTags([...profileTagSet()]).filter(icon => icon.id !== "other");
+    return topicLibrary().filter(topic => topic.sensitivity === "low" && topicMatchesProfile(topic))
+      .map(topic => {
+        const metadata = [topic.sourceTag, ...topic.requiredTags, ...topic.keywords];
+        const tag = tags.find(icon =>
+          metadata.some(value => interestIconForTag(value)?.id === icon.id) ||
+          icon.tags.some(alias => alias.length > 1 && normalize(topic.question).includes(normalize(alias))),
+        );
+        if (tag) return { ...topic, reason: `${tag.label}のタグから`, rank: 3 };
+        if (topic.month === currentMonth) return { ...topic, reason: "今月の話題", rank: 2 };
+        if (topic.month === "日常" && topic.recommended) return { ...topic, reason: "日常の話題", rank: 1 };
+        return null;
+      })
+      .filter(Boolean)
+      .sort((left, right) => right.rank - left.rank || Number(right.builtIn) - Number(left.builtIn))
+      .slice(0, 3);
+  }
   return topicLibrary()
     .filter(topicMatchesProfile)
     .filter((topic) => !query || topicSearchText(topic).includes(query))
@@ -3200,7 +3408,7 @@ function visibleTopics() {
       if (topicControls().tab === "recent-used") {
         return Boolean(topicPreference(topic.id)?.last_used_at);
       }
-      return topic.recommended;
+      return topic.recommended || (v10 && topicControls().tab === "all");
     })
     .sort((left, right) => {
       if (topicControls().tab === "recent-used") {
@@ -3330,6 +3538,7 @@ function topicOptionCard(topic) {
   const copy = el("div", "topic-option-copy");
   const meta = el("div", "topic-meta");
   meta.append(el("span", "topic-category", topic.category));
+  if (topic.reason) meta.append(el("span", "topic-reason", topic.reason));
   if (!topic.builtIn && topic.month !== "日常") {
     meta.append(el("span", "topic-month", topic.month));
   }
@@ -3377,14 +3586,16 @@ function topicOptionCard(topic) {
     });
     copy.append(details);
   }
-  if (browseMode) {
+  card.append(copy);
+  if (browseMode || v10) {
     const copyButton = el("button", "topic-copy-button", "コピー");
     copyButton.type = "button";
     copyButton.dataset.topicControl = "copy";
     copyButton.setAttribute("aria-label", `「${topic.question}」をコピー`);
     copyButton.addEventListener("click", () => copyTopicQuestion(topic));
-    card.append(copy, copyButton);
-  } else {
+    card.append(copyButton);
+  }
+  if (!browseMode && canEditPeople()) {
     const toggle = el(
       "button",
       `topic-toggle${selected ? " selected" : ""}`,
@@ -3392,6 +3603,7 @@ function topicOptionCard(topic) {
     );
     toggle.type = "button";
     toggle.dataset.topicControl = "select";
+    toggle.setAttribute("aria-pressed", String(selected));
     toggle.setAttribute(
       "aria-label",
       selected ? `「${topic.question}」の選択を解除` : `「${topic.question}」を選択`,
@@ -3401,7 +3613,7 @@ function topicOptionCard(topic) {
       else state.selectedTopicIds.add(topic.id);
       renderTopicPicker();
     });
-    card.append(copy, toggle);
+    card.append(toggle);
   }
   return card;
 }
@@ -3412,7 +3624,7 @@ function renderTopicPicker() {
   if (!browseMode && !state.person) return;
   byId("topic-list-help").textContent = browseMode
     ? "気になった質問をコピーできます"
-    : "必要なものだけ選べます";
+    : canEditPeople() ? "必要なものだけ選べます" : "気になった質問をコピーできます";
   if (byId("topic-search").value !== topicControls().query) byId("topic-search").value = topicControls().query;
   document.querySelectorAll("#topic-tabs [data-topic-tab]").forEach((button) => {
     const historyTab = ["favorites", "recent-used"].includes(button.dataset.topicTab);
@@ -3444,6 +3656,7 @@ function renderTopicPicker() {
   }
   byId("topic-load-more").hidden = topics.length <= topicControls().limit;
   if (!browseMode) {
+    byId("topic-picker-actions").hidden = !canEditPeople();
     const count = state.selectedTopicIds.size;
     byId("topic-selected-count").textContent = `${count}件を選択中`;
     byId("topic-add-selected").disabled = !count || Boolean(state.topicAddRequest);
@@ -3456,7 +3669,7 @@ function renderTopicPicker() {
 }
 
 function openTopicPicker(event) {
-  if (!state.person || !canEditPeople()) return;
+  if (!state.person || (!v10 && !canEditPeople())) return;
   state.topicPickerMode = "add";
   state.addTopicControls = newTopicControls();
   state.topicOpener = event?.currentTarget;
@@ -3480,7 +3693,7 @@ function closeTopicPicker({restoreFocus = true, force = false} = {}) {
   byId("topic-picker-body").inert = false;
   state.selectedTopicIds.clear();
   byId("topic-picker-close").disabled = false;
-  byId("topic-add-selected").textContent = "次に聞くことへ追加";
+  byId("topic-add-selected").textContent = v10 ? "会う前のメモに追加" : "次に聞くことへ追加";
   syncPersonEditorLayers();
   if (restoreFocus) state.topicOpener?.focus({preventScroll:true});
   state.topicOpener = null;
@@ -3569,7 +3782,7 @@ async function addSelectedTopics() {
     toast(
       skipped
         ? `${data.length}件を追加しました（重複${skipped}件は除外）`
-        : `${data.length}件を「次に聞くこと」へ追加しました`,
+        : `${data.length}件を「${v10 ? "会う前のメモ" : "次に聞くこと"}」へ追加しました`,
     );
   } catch (error) {
     if (current()) toast(message(error), true);
@@ -3579,7 +3792,7 @@ async function addSelectedTopics() {
       byId("topic-picker-body").inert = false;
       byId("topic-picker-close").disabled = false;
       button.disabled = !state.selectedTopicIds.size;
-      button.textContent = "次に聞くことへ追加";
+      button.textContent = v10 ? "会う前のメモに追加" : "次に聞くことへ追加";
     }
   }
 }
@@ -3926,11 +4139,19 @@ function switchView(view) {
     state.topicBrowseScroll = window.scrollY;
   }
   state.view = view;
+  if (v10) {
+    byId("people-search-bar").hidden = view !== "people";
+    if (view !== previous && [view, previous].includes("follow-ups")) {
+      organizer.ids.clear();
+      renderMemoOrganizer();
+    }
+  }
   document.querySelectorAll(".view").forEach((node) => {
     node.hidden = node.id !== `view-${view}`;
   });
   document.querySelectorAll("#navigation button").forEach((node) => {
-    const active = node.dataset.view === view;
+    const activeView = v10 && ["follow-ups", "roster"].includes(view) ? "more" : view;
+    const active = node.dataset.view === activeView;
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page");
     else node.removeAttribute("aria-current");
@@ -3942,16 +4163,24 @@ function switchView(view) {
     if (body.parentElement !== browser) browser.append(body);
     renderTopicPicker();
     if (previous !== view) window.scrollTo(0, state.topicBrowseScroll);
-  } else if (previous === "topics") window.scrollTo(0, 0);
+  } else if (previous === "topics" || (v10 && previous !== view)) window.scrollTo(0, 0);
 }
 
 async function signIn() {
   byId("auth-message").textContent = "Googleログインへ移動します…";
+  let redirectTo = `${window.location.origin}${window.location.pathname}`;
+  if (v10) {
+    try {
+      // V9's same-origin callback is already registered with Supabase.
+      sessionStorage.setItem(v10OAuthReturn, String(Date.now()));
+      redirectTo = new URL("../v9-preview/", window.location.href).href;
+    } catch { /* Session storage can be disabled by the browser. */ }
+  }
   const { error } = await state.client.auth.signInWithOAuth({
     provider: "google",
     options: {
       // OAuth callback must never include a previous access-token fragment.
-      redirectTo: `${window.location.origin}${window.location.pathname}`,
+      redirectTo,
     },
   });
   if (error) byId("auth-message").textContent = message(error);
@@ -3979,7 +4208,8 @@ async function handleSession(session) {
       showOnly("auth-screen");
       return;
     }
-    if (state.session?.user?.id && state.session.user.id !== session.user.id) {
+    const changedUser = state.session?.user?.id !== session.user.id;
+    if (state.session?.user?.id && changedUser) {
       clearConversationAccount();
       closeSessionOverlays();
     }
@@ -3999,18 +4229,65 @@ async function handleSession(session) {
     byId("person-add").hidden = !canEditPeople();
     byId("person-edit").hidden = !canEditPeople();
     byId("composer-open").hidden = !canEditPeople();
+    if (v10 && changedUser) switchView("people");
     showOnly("app-screen");
-    await checkConversationLinks();
-    await checkConversationPhotos();
-    await loadTopicPreferences();
-    await loadDirectory();
-    welcome?.offer({ project: config.supabaseUrl, userId: session.user.id });
+    if (v10) await loadPreviewDirectory();
+    else {
+      await checkConversationLinks();
+      await checkConversationPhotos();
+      await loadTopicPreferences();
+      await loadDirectory();
+      welcome?.offer({ project: config.supabaseUrl, userId: session.user.id });
+    }
   } catch (error) {
     showOnly("auth-screen");
     byId("auth-message").textContent = message(error);
   } finally {
     state.handlingSession = false;
   }
+}
+
+function bindPreviewEvents() {
+  byId("directory-retry").addEventListener("click", loadPreviewDirectory);
+  byId("app-screen").addEventListener("click", event => {
+    const view = event.target.closest("[data-more-view]")?.dataset.moreView;
+    if (view) switchView(view);
+  });
+  byId("welcome-settings").addEventListener("click", () => {
+    if (state.session) welcome.open({ project: config.supabaseUrl, userId: state.session.user.id }, true);
+  });
+  byId("follow-up-search").addEventListener("input", () => {
+    organizer.page = 0;
+    organizer.ids.clear();
+    renderMemoOrganizer();
+  });
+  byId("follow-up-list").addEventListener("change", event => {
+    const input = event.target;
+    if (input.type !== "checkbox") return;
+    if (input.checked) organizer.ids.add(input.value);
+    else organizer.ids.delete(input.value);
+    syncOrganizerSelection();
+  });
+  byId("follow-up-select-page").addEventListener("click", () => {
+    const inputs = [...byId("follow-up-list").querySelectorAll("input")];
+    const select = organizer.ids.size < inputs.length;
+    organizer.ids.clear();
+    for (const input of inputs) {
+      input.checked = select;
+      if (select) organizer.ids.add(input.value);
+    }
+    syncOrganizerSelection();
+  });
+  for (const [id, step] of [["follow-up-prev", -1], ["follow-up-next", 1]]) {
+    byId(id).addEventListener("click", () => {
+      organizer.page += step;
+      organizer.ids.clear();
+      renderMemoOrganizer();
+      byId("follow-up-summary").scrollIntoView({ block: "nearest" });
+    });
+  }
+  byId("follow-up-complete").addEventListener("click", () => saveOrganizedMemos());
+  byId("follow-up-undo").addEventListener("click", () => saveOrganizedMemos(true));
 }
 
 function bindEvents() {
@@ -4069,6 +4346,7 @@ function bindEvents() {
     const button = event.target.closest("button[data-view]");
     if (button) switchView(button.dataset.view);
   });
+  if (v10) bindPreviewEvents();
   [
     "roster-year",
     "roster-organization",
@@ -4159,6 +4437,9 @@ function bindEvents() {
   });
   byId("topic-search").addEventListener("input", (event) => {
     topicControls().query = event.target.value;
+    if (v10 && event.target.value.trim() && topicControls().tab === "recommended") {
+      topicControls().tab = "all";
+    }
     topicControls().limit = topicPageSize;
     renderTopicPicker();
   });
@@ -4170,6 +4451,9 @@ function bindEvents() {
 }
 
 async function boot() {
+  const address = new URL(window.location.href);
+  const incomingAuth = address.searchParams.has("code") ||
+    new URLSearchParams(address.hash.slice(1)).has("access_token");
   if (!configured()) {
     showOnly("setup-screen");
     return;
@@ -4188,7 +4472,16 @@ async function boot() {
   });
   photoStore = new PhotoStore(state.client);
   conversationPhotos = new ConversationPhotoStore(state.client);
-  welcome = bindWelcome(byId("welcome-dialog"));
+  if (v10) {
+    const { bindQuickGuide } = await import("../v10-preview/welcome.js?v=10-20261128");
+    welcome = bindQuickGuide(byId("welcome-dialog"), {
+      willAddPerson: () => state.directoryStatus === "ready" && canEditPeople() && !state.directory.length,
+      enter: addPerson => {
+        switchView("people");
+        if (addPerson) openPersonEditor("create");
+      },
+    });
+  } else welcome = bindWelcome(byId("welcome-dialog"));
   const updateViewport = () => {
     document.documentElement.style.setProperty('--visible-height',`${window.visualViewport?.height || window.innerHeight}px`);
     document.documentElement.style.setProperty('--visible-top',`${window.visualViewport?.offsetTop || 0}px`);
@@ -4205,6 +4498,16 @@ async function boot() {
     byId("auth-message").textContent = message(error);
     return;
   }
+  if (incomingAuth && data.session && !v10 && address.pathname.endsWith("/v9-preview/")) {
+    try {
+      const requestedAt = Number(sessionStorage.getItem(v10OAuthReturn));
+      sessionStorage.removeItem(v10OAuthReturn);
+      if (requestedAt > 0 && Date.now() - requestedAt < 15 * 60 * 1000) {
+        window.location.replace(new URL("../v10-preview/", address));
+        return;
+      }
+    } catch { /* Continue to the V9 app if the browser blocked session storage. */ }
+  }
   await handleSession(data.session);
   // Do not leave access_token/refresh_token in the address bar. Leaving the
   // fragment there causes a later sign-in attempt to append another fragment.
@@ -4218,7 +4521,12 @@ async function boot() {
       `${window.location.origin}${window.location.pathname}`,
     );
   }
-  state.client.auth.onAuthStateChange((_event, session) => {
+  state.client.auth.onAuthStateChange((event, session) => {
+    if (v10 && session && state.session?.user?.id === session.user.id &&
+        ["TOKEN_REFRESHED", "SIGNED_IN"].includes(event)) {
+      state.session = session;
+      return;
+    }
     handleSession(session);
   });
 }
