@@ -196,6 +196,60 @@ test('V10 writes the continuation of an existing follow-up into the history',asy
   } finally {await context.close();}
 });
 
+const headingTop=(page,text)=>page.locator('#detail-body h2').filter({hasText:text}).evaluate(node=>Math.round(node.closest('section').getBoundingClientRect().top));
+for (const width of [320,390]) test(`V10 person detail opens memos from the row and keeps the history high at ${width}px`,async()=>{
+  const {page,context}=await fixture(width,{version:10});
+  try {
+    const open=async name=>{await page.locator('#people-list .person-card').filter({hasText:name}).click();await page.locator('#detail-body h2').first().waitFor();};
+    const fits=()=>page.evaluate(()=>document.querySelector('#person-detail').scrollWidth<=innerWidth && document.documentElement.scrollWidth<=innerWidth);
+    await open('佐藤 健太');
+    assert.equal(await page.getByRole('heading',{name:'佐藤 健太'}).count(),1);
+    assert.equal(await page.locator('#detail-body').getByText('（佐藤 健太）').count(),0);
+    assert.equal(await page.locator('#detail-body').getByRole('button',{name:'聞いた',exact:true}).count(),0);
+    if(width===390)assert.ok(await headingTop(page,'最近の会話履歴')<=714);
+    assert.equal(await fits(),true);
+    // The chevron and the date are part of the same target as the memo text.
+    const row=page.locator('.follow-up-item').filter({hasText:'サッカー観戦はどうでしたか？'});
+    const box=await row.locator('.follow-up-copy').boundingBox();
+    await page.touchscreen.tap(box.x+box.width-8,box.y+box.height-6);
+    await page.locator('#composer').waitFor();
+    assert.match(await page.locator('#composer-quote').innerText(),/サッカー観戦はどうでしたか/);
+    await page.locator('#complete-without-note').click();
+    await page.locator('#composer').waitFor({state:'hidden'});
+    await row.waitFor({state:'detached'});
+    assert.equal(await page.locator('.conversation').count(),2);
+    await page.locator('.follow-up-more-trigger').first().click();
+    await page.getByRole('button',{name:'編集',exact:true}).last().waitFor();
+    await page.locator('#detail-close').click();
+    await open('森 悠介');
+    assert.ok(await headingTop(page,'最近の会話履歴')<=420);
+    assert.equal(await page.locator('.follow-up-section .empty').count(),0);
+    await page.locator('.follow-up-section').getByRole('button',{name:'＋ 追加'}).click();
+    await page.locator('.follow-up-section').getByRole('button',{name:'自分で入力'}).waitFor();
+    await page.locator('#detail-close').click();
+    await open('アレクサンドラ');
+    const title=page.locator('#detail-title');
+    assert.equal(await title.evaluate(node=>node.scrollWidth<=node.clientWidth && getComputedStyle(node).whiteSpace==='normal'),true);
+    const [name,edit]=[await title.boundingBox(),await page.locator('#person-edit').boundingBox()];
+    assert.ok(name.x+name.width<=edit.x);
+    assert.equal(await fits(),true);
+  } finally {await context.close();}
+});
+
+test('V10 keeps the done button without link columns, viewers get plain rows, and V9 is unchanged',async()=>{
+  for(const [version,mode,done,rows] of [[10,{legacyLinks:true},2,0],[10,{viewer:true},0,0],[9,{},2,2]]){
+    const {page,context}=await fixture(390,{version,mode});
+    try {
+      await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+      await page.locator('#detail-body .follow-up-item').first().waitFor();
+      assert.equal(await page.locator('#detail-body .follow-up-item').getByRole('button',{name:'聞いた',exact:true}).count(),done);
+      assert.equal(await page.locator('#detail-body .follow-up-item button.follow-up-body').count(),rows);
+      assert.equal(await page.locator('.opens-memo').count(),0);
+      assert.equal(await page.locator('.compact-person-copy h1').count(),version===9?1:0);
+    } finally {await context.close();}
+  }
+});
+
 for (const version of [9,10]) test(`V${version} photo-only conversation survives upload failure and can be edited into a mixed memo`,async()=>{
   const {page,context}=await fixture(390,{version});
   try {
@@ -313,6 +367,7 @@ test('role Enter leaves the editor open; only explicit save finishes editing',as
     assert.equal(composing,false);
     await page.locator('#person-save').click();await page.waitForFunction(()=>!document.querySelector('#person-save').disabled);
     assert.equal(await page.locator('#person-editor').isVisible(),false,await page.locator('body').innerText());
+    await page.locator('#detail-body').getByText('係長').first().waitFor();
     assert.match(await page.locator('#detail-body').innerText(),/係長/);
     assert.equal(await page.locator('#person-detail').evaluate(e=>e.inert),false);
   } finally {await context.close();}

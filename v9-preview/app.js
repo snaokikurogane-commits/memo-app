@@ -1292,10 +1292,15 @@ function followUpCard(item, showPerson = false, selectable = false) {
   }
 
   const actions = el("div", "item-actions");
-  const done = el("button", "complete-button", "聞いた");
-  done.type = "button";
-  done.addEventListener("click", () => state.linksAvailable ? openFollowUp(item) : completeFollowUp(item));
-  actions.append(done, followUpMoreActions(item, card));
+  // V10 opens the memo from its row. Without link columns the row is inert, so the button stays.
+  if (v10 && state.linksAvailable) card.classList.add("opens-memo");
+  else {
+    const done = el("button", "complete-button", "聞いた");
+    done.type = "button";
+    done.addEventListener("click", () => state.linksAvailable ? openFollowUp(item) : completeFollowUp(item));
+    actions.append(done);
+  }
+  actions.append(followUpMoreActions(item, card));
   card.append(copy, actions);
   return card;
 }
@@ -1957,7 +1962,7 @@ function compactPersonIdentity(detail) {
   const person=detail.person,section=el('section','compact-person-identity');
   const avatar=createPersonAvatar(person);
   const copy=el('div','compact-person-copy');
-  copy.append(el('h1','',person.canonical_name));
+  if(!v10)copy.append(el('h1','',person.canonical_name));
   if(person.name_kana)copy.append(el('p','person-reading',person.name_kana));
   const assignment=currentAssignment(detail.assignments);
   copy.append(el('p','compact-person-assignment',assignment?[assignment.organization,assignment.department,assignment.role].filter(Boolean).join(' / '):'所属未登録'));
@@ -2067,6 +2072,7 @@ function renderDetail() {
   target.append(compactPersonIdentity(detail), renderPrepCard(detail));
 
   const followUps = el("section", "card follow-up-section");
+  if (v10 && !detail.followUps.some((item) => item.status === "open")) followUps.classList.add("is-empty");
   const openFollowUps = detail.followUps
     .filter((item) => item.status === "open")
     .sort(followUpSort);
@@ -2074,8 +2080,8 @@ function renderDetail() {
   const followUpTitle = el("div", "section-title-with-count");
   followUpTitle.append(
     el("h2", "", v10 ? "会う前のメモ" : "次に聞くこと"),
-    el("span", "count-pill", `${openFollowUps.length}件`),
   );
+  if (!v10 || openFollowUps.length) followUpTitle.append(el("span", "count-pill", `${openFollowUps.length}件`));
   followUpHead.append(followUpTitle);
   if (canEditPeople() && !state.followUpSelectionMode) {
     const controls = el("div", "section-controls");
@@ -2126,7 +2132,8 @@ function renderDetail() {
     followUps.append(followUpCard(item, false, state.followUpSelectionMode)),
   );
   if (!openFollowUps.length) {
-    followUps.append(el("div", "empty", v10 ? "会う前のメモはまだありません" : "次に聞くことはありません"));
+    if (!v10) followUps.append(el("div", "empty", "次に聞くことはありません"));
+    else if (!canEditPeople()) followUpHead.append(el("span", "muted", "なし"));
   } else if (openFollowUps.length > 3 && !state.followUpSelectionMode) {
     followUps.append(
       detailSectionButton(

@@ -35,7 +35,7 @@ function backendValue(value,key) {
 const keys={people:'person_id',assignments:'assignment_id',conversations:'conversation_id',follow_up_items:'follow_up_id',family_members:'family_member_id',events:'event_id'};
 class Query {
   constructor(table) {this.table=table;this.filters=[];this.operation='select';this.bounds=null;this.one=false;this.orders=[];}
-  select(columns='*',options={}) {this.count=options.count;return this;}
+  select(columns='*',options={}) {this.columns=columns;this.count=options.count;return this;}
   range(a,b) {this.bounds=[a,b];return this;}
   order(key,options={}) {this.orders.push([key,options.ascending!==false]);return this;}
   eq(key,value) {this.filters.push(row=>['card_image','profile_tags','age_info','photo_paths'].includes(key)
@@ -57,6 +57,7 @@ class Query {
     if (mode.failPeople && this.table==='people' && this.operation!=='select') return {data:null,error:{message:'確認用：人物の保存に失敗しました'}};
     if (mode.failQuestions && this.table==='follow_up_items' && this.operation==='insert') return {data:null,error:{message:'確認用：質問の保存に失敗しました'}};
     if (mode.failCompletion && this.table==='follow_up_items' && this.operation==='update' && this.values?.status==='completed') return {data:null,error:{message:'確認用：完了状態の保存に失敗しました'}};
+    if (mode.legacyLinks && /source_conversation_id|reply_to_conversation_id/.test(this.columns||'')) return {data:null,error:{code:'42703',message:'確認用：関連付けの列がありません'}};
     let rows=data[this.table]||[];
     if (this.table==='people' && this.operation==='select') {
       if (mode.emptyDirectory) rows=[];

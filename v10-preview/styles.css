@@ -18,7 +18,7 @@ body {
 
 .shell { padding-top: 0; }
 h1, h2 { line-height: 1.35; }
-.topbar h1, .view h2, .compact-person-copy h1 { font-size: 24px; font-weight: 700; }
+.topbar h1, .view h2 { font-size: 24px; font-weight: 700; }
 .detail-body h2 { font-size: 20px; font-weight: 700; }
 .muted, .hint, .field-hint, .assignment, .person-last-conversation, .follow-up-date {
   color: var(--muted);
@@ -91,6 +91,20 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 .prep-label, .prep-date { color: var(--muted); font-size: 14px; }
 .detail-interest, .count-pill { background: var(--brand-soft); border-color: var(--line); color: var(--brand-dark); }
 .compact-person-assignment, .compact-person-attributes, .person-reading { color: var(--muted); font-size: 14px; }
+.detail-head #detail-title {
+  flex: 1; margin: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere;
+  font-size: 20px; font-weight: 700;
+}
+#person-detail .compact-person-identity { padding: 14px 0; row-gap: 8px; }
+.compact-person-copy > p:first-child { margin-top: 0; }
+#person-detail .opens-memo .follow-up-copy { position: relative; padding-right: 22px; }
+.opens-memo .follow-up-body::after { position: absolute; inset: 0; content: ""; }
+.opens-memo .follow-up-copy::after {
+  position: absolute; top: 50%; right: 4px; width: 8px; height: 8px; border: solid var(--brand);
+  border-width: 2px 2px 0 0; transform: translateY(-50%) rotate(45deg); pointer-events: none; content: "";
+}
+#person-detail .follow-up-section.is-empty .section-heading { margin-bottom: 0; }
+#person-detail .follow-up-section.is-empty .follow-up-add-actions { margin-top: 8px; }
 .topic-reason { color: var(--brand-dark); background: var(--brand-soft); border-radius: 5px; padding: 2px 7px; font-size: 14px; }
 .topic-month, .topic-sensitivity, .topic-exit { color: var(--muted); font-size: 14px; }
 .topic-meta { flex-wrap: wrap; }
@@ -148,5 +162,6 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
   .topbar::before { inset-inline: -16px; }
 }
 @media (max-width: 360px) {
+  .detail-head #detail-title { font-size: 18px; }
   .v10-guide-header, .v10-guide-content { padding-inline: 16px; }
 }
