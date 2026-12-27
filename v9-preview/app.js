@@ -1206,23 +1206,23 @@ function openFollowUpEditor(card, item) {
   body.focus();
 }
 
-function followUpMoreActions(item, card) {
+function moreActions(label, onEdit, onRemove) {
   const more = el("details", "follow-up-more");
   const trigger = el("summary", "follow-up-more-trigger", "…");
-  trigger.setAttribute("aria-label", `「${item.body}」の編集・削除`);
+  trigger.setAttribute("aria-label", `${label}の編集・削除`);
   const menu = el("div", "follow-up-menu");
   const edit = el("button", "quiet-button follow-up-edit", "編集");
   edit.type = "button";
   edit.addEventListener("click", () => {
     more.open = false;
-    openFollowUpEditor(card, item);
+    onEdit();
   });
   const remove = el("button", "delete-button", "削除");
   remove.type = "button";
   remove.addEventListener("click", () => {
     more.open = false;
     trigger.focus();
-    deleteFollowUp(item);
+    onRemove();
   });
   more.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -1239,6 +1239,10 @@ function followUpMoreActions(item, card) {
   menu.append(edit, remove);
   more.append(trigger, menu);
   return more;
+}
+
+function followUpMoreActions(item, card) {
+  return moreActions(`「${item.body}」`, () => openFollowUpEditor(card, item), () => deleteFollowUp(item));
 }
 
 function followUpCard(item, showPerson = false, selectable = false) {
@@ -1954,7 +1958,10 @@ function renderPrepCard(detail) {
   }
   const latest = detail.conversations.find((item) => conversationRecap(item));
   card.append(el("p", "prep-date", latest ? dateText(latest.occurred_at) : "会話記録はまだありません"));
-  if (latest) card.append(el("p", "prep-recap", conversationRecap(latest)));
+  if (latest) {
+    const recap = conversationRecap(latest);
+    card.append(el("p", `prep-recap${recap.length > 40 ? " is-long" : ""}`, recap));
+  }
   return card;
 }
 
@@ -1962,7 +1969,12 @@ function compactPersonIdentity(detail) {
   const person=detail.person,section=el('section','compact-person-identity');
   const avatar=createPersonAvatar(person);
   const copy=el('div','compact-person-copy');
-  if(!v10)copy.append(el('h1','',person.canonical_name));
+  if(v10) {
+    // The heading in the bar carries the name for assistive tech and appears once this one scrolls away.
+    const name=el('p','person-display-name',person.canonical_name);
+    name.setAttribute('aria-hidden','true');
+    copy.append(name);
+  } else copy.append(el('h1','',person.canonical_name));
   if(person.name_kana)copy.append(el('p','person-reading',person.name_kana));
   const assignment=currentAssignment(detail.assignments);
   copy.append(el('p','compact-person-assignment',assignment?[assignment.organization,assignment.department,assignment.role].filter(Boolean).join(' / '):'所属未登録'));
@@ -2061,6 +2073,16 @@ function conversationPhotoGrid(paths) {
   return grid;
 }
 
+let displayNameObserver = null;
+function watchDisplayName(name) {
+  displayNameObserver?.disconnect();
+  displayNameObserver = new IntersectionObserver(([entry]) => {
+    byId("person-detail").classList.toggle("name-scrolled",
+      !entry.isIntersecting && entry.boundingClientRect.top < entry.rootBounds.top);
+  }, { root: byId("detail-body") });
+  displayNameObserver.observe(name);
+}
+
 function renderDetail() {
   const detail = state.person;
   if (!detail) return;
@@ -2070,6 +2092,7 @@ function renderDetail() {
   byId("detail-title").textContent = detail.person.canonical_name;
   byId("person-edit").hidden = !canEditPeople();
   target.append(compactPersonIdentity(detail), renderPrepCard(detail));
+  if (v10) watchDisplayName(target.querySelector(".person-display-name"));
 
   const followUps = el("section", "card follow-up-section");
   if (v10 && !detail.followUps.some((item) => item.status === "open")) followUps.classList.add("is-empty");
@@ -2169,7 +2192,10 @@ function renderDetail() {
     card.dataset.conversationId = conversation.conversation_id;
     const head = el("div", "conversation-head");
     head.append(el("time", "", dateText(conversation.occurred_at)));
-    if (canEditPeople()) {
+    if (canEditPeople() && v10) {
+      head.append(moreActions(`${dateText(conversation.occurred_at)}の会話`,
+        () => openConversationEditor(conversation), () => deleteConversation(conversation)));
+    } else if (canEditPeople()) {
       const edit = el("button", "quiet-button compact-button", "編集");
       edit.type = "button";
       edit.addEventListener("click", () => openConversationEditor(conversation));

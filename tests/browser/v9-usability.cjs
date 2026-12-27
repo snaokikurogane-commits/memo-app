@@ -204,7 +204,8 @@ for (const width of [320,390]) test(`V10 person detail opens memos from the row 
     const fits=()=>page.evaluate(()=>document.querySelector('#person-detail').scrollWidth<=innerWidth && document.documentElement.scrollWidth<=innerWidth);
     await open('佐藤 健太');
     assert.equal(await page.getByRole('heading',{name:'佐藤 健太'}).count(),1);
-    assert.equal(await page.locator('#detail-body').getByText('（佐藤 健太）').count(),0);
+    assert.equal(await page.locator('#detail-body .person-display-name[aria-hidden="true"]').innerText(),'（佐藤 健太）');
+    assert.equal(await page.locator('#detail-body').getByText('（佐藤 健太）').count(),1);
     assert.equal(await page.locator('#detail-body').getByRole('button',{name:'聞いた',exact:true}).count(),0);
     if(width===390)assert.ok(await headingTop(page,'最近の会話履歴')<=714);
     assert.equal(await fits(),true);
@@ -218,6 +219,20 @@ for (const width of [320,390]) test(`V10 person detail opens memos from the row 
     await page.locator('#composer').waitFor({state:'hidden'});
     await row.waitFor({state:'detached'});
     assert.equal(await page.locator('.conversation').count(),2);
+    // The large name scrolls away and the bar takes it over.
+    const barName=()=>page.locator('#detail-title').evaluate(node=>getComputedStyle(node).opacity);
+    assert.equal(await barName(),'0');
+    await page.locator('#detail-body').evaluate(node=>node.scrollTo(0,node.scrollHeight));
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#detail-title')).opacity==='1');
+    await page.locator('#detail-body').evaluate(node=>node.scrollTo(0,0));
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#detail-title')).opacity==='0');
+    // Editing and deleting a conversation sit behind one menu.
+    const talk=page.locator('.conversation').last();
+    assert.equal(await talk.getByRole('button',{name:'削除',exact:true}).isVisible(),false);
+    await talk.locator('.follow-up-more-trigger').click();
+    await talk.getByRole('button',{name:'削除',exact:true}).click({trial:true});
+    await page.keyboard.press('Escape');
+    assert.equal(await talk.getByRole('button',{name:'削除',exact:true}).isVisible(),false);
     await page.locator('.follow-up-more-trigger').first().click();
     await page.getByRole('button',{name:'編集',exact:true}).last().waitFor();
     await page.locator('#detail-close').click();
@@ -281,6 +296,7 @@ for (const version of [9,10]) test(`V${version} photo-only conversation survives
     await photo.click();
     await page.waitForFunction(()=>document.querySelector('#conversation-photo-full').naturalWidth>0);
     await page.locator('#conversation-photo-close').click();
+    if(version===10)await memo.locator('.follow-up-more-trigger').click();
     await memo.getByRole('button',{name:'編集',exact:true}).click();
     await page.locator('#conversation-note').fill('写真を見ながら話したこと');
     await page.locator('#conversation-note').evaluate((input, bytes)=>{
