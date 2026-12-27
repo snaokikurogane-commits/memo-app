@@ -274,10 +274,12 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
       .filter(node=>{const style=getComputedStyle(node);return parseFloat(style.borderLeftWidth)>0 && parseFloat(style.borderRightWidth)>0;})
       .map(node=>node.id || node.className));
     const shadow=selector=>page.locator(selector).evaluate(node=>getComputedStyle(node).boxShadow);
-    // Initials, tags and pictures: dark text on a white, shadowed ground.
+    // Panels are white and cast a shadow; initials, tags and pictures are flat neutral tiles.
     const tile=selector=>page.locator(selector).first().evaluate(node=>{const style=getComputedStyle(node);return [style.backgroundColor,style.color,style.boxShadow!=='none'];});
-    const white=['rgb(255, 255, 255)','rgb(25, 40, 34)',true];
-    assert.deepEqual(await tile('#people-list .person-avatar'),white);
+    const white=['rgb(255, 255, 255)','rgb(25, 40, 34)',true], flat=['rgb(232, 238, 234)','rgb(25, 40, 34)',false];
+    assert.deepEqual(await tile('#people-list .person-avatar'),flat);
+    // Tags in the list are plain words, whatever their position.
+    assert.deepEqual(await page.locator('#people-list .identity-tag').evaluateAll(tags=>[...new Set(tags.map(tag=>getComputedStyle(tag).backgroundColor))]),['rgba(0, 0, 0, 0)']);
     // Every person is a separate panel; there is no rule between them and no panel around them.
     assert.deepEqual(await tile('#people-list .person-card'),white);
     assert.deepEqual(await framed('.people-directory'),[]);
@@ -298,11 +300,11 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
     await page.locator('#person-name').focus();
     assert.deepEqual(await framed('#person-editor'),[]);
     assert.notEqual(await shadow('#person-name'),await shadow('#person-kana'));
-    assert.deepEqual(await tile('.person-tag-chip'),white);
+    assert.deepEqual(await tile('.person-tag-chip'),flat);
     await page.locator('#person-editor-close').click();
     await page.locator('.person-avatar-edit').click();
     await page.getByRole('button',{name:'趣味の絵',exact:true}).click();
-    assert.deepEqual(await tile('.illustration-option:not(.selected)'),white);
+    assert.deepEqual(await tile('.illustration-option:not(.selected)'),flat);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   } finally {await context.close();}
 });
