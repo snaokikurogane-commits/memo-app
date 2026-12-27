@@ -261,7 +261,7 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 #person-detail .detail-interest { color: #fff; background: #ffffff1a; border: 0; }
 .compact-person-identity .person-avatar-edit .person-avatar-letter { transform: translateY(-7px); }
 .detail-interest-icon { width: 26px; height: 26px; }
-#person-detail .card { border-radius: 20px; padding: 14px 18px; margin-bottom: 14px; }
+#person-detail .card { position: relative; border-radius: 20px; padding: 14px 18px; margin-bottom: 14px; }
 #person-detail .prep-card { position: relative; margin-top: -28px; padding: 14px 20px 20px; box-shadow: var(--raised-shadow); }
 #person-detail .prep-card h2 { font-size: 15px; color: var(--brand); }
 .prep-card .prep-date { margin: 0; }
