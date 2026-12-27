@@ -6,7 +6,7 @@
   "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#153e33",
+  "theme_color": "#0f8157",
   "icons": [
     {
       "src": "../v9-preview/app-icon-rabbit-192.png",
