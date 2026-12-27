@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="./theme-art.css?v=9-20261004" />
     <link rel="stylesheet" href="./v9.css?v=9-20261127-photo-notes" />
     <link rel="stylesheet" href="./v9-refresh.css?v=9-20261127-photo-notes" />
-    <link rel="stylesheet" href="../v10-preview/styles.css?v=10-20261227-e" />
+    <link rel="stylesheet" href="../v10-preview/styles.css?v=10-20261227-f" />
   </head>
   <body data-layout="v10">
     <main class="shell">
@@ -66,7 +66,16 @@
             <label class="sr-only" for="search">人物を検索</label>
             <input id="search" class="search" type="search" autocomplete="off" placeholder="名前・所属・タグで検索" />
           </div>
+          <div id="memo-search-bar" class="header-search" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+            <label class="sr-only" for="memo-search">会話メモを検索</label>
+            <input id="memo-search" class="search" type="search" autocomplete="off" placeholder="会話メモの言葉で検索" />
+          </div>
         </header>
+        <div id="people-tabs" class="topic-tabs people-tabs" role="group" aria-label="人物の表示">
+          <button class="active" data-view="people" type="button" aria-pressed="true">すべて</button>
+          <button data-view="recent" type="button" aria-pressed="false">最近話した</button>
+        </div>
 
         <section id="view-people" class="view">
           <section class="card people-directory">
@@ -114,14 +123,9 @@
           </section>
         </section>
         <section id="view-recent" class="view" hidden>
-          <section class="card">
-            <label for="memo-search"><strong>会話メモを検索</strong></label>
-            <input id="memo-search" class="search" type="search" autocomplete="off" placeholder="メモに書いた言葉で検索" />
-            <p id="memo-search-count" class="muted" role="status"></p>
-            <div id="memo-search-results" class="stack"></div>
-          </section>
-          <section id="recent-section" class="card">
-            <h2>最近話した</h2>
+          <p id="memo-search-count" class="muted" role="status"></p>
+          <div id="memo-search-results" class="stack"></div>
+          <section id="recent-section" class="card" aria-label="最近話した">
             <div id="recent-list" class="stack"></div>
           </section>
         </section>
@@ -175,12 +179,6 @@
               <path d="M5 6h14v10H9l-4 3z" />
               <path d="M15.5 3.5v3M14 5h3" />
             </svg>話題
-          </button>
-          <button data-view="recent" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="8" />
-              <path d="M12 8v4l3 2" />
-            </svg>最近
           </button>
           <button data-view="more" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -604,6 +602,6 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <script src="./config.js"></script>
     <script src="./topics-data.js"></script>
-    <script type="module" src="./app.js?v=10-20261227-b"></script>
+    <script type="module" src="./app.js?v=10-20261227-f"></script>
   </body>
 </html>

@@ -65,7 +65,7 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
   width: 100%; margin: 0; padding-left: 41px; min-height: 48px; border: 1px solid #b8c9bf; border-radius: 8px;
   background: #fff;
 }
-.header-search .search:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.header-search .search:focus-visible { outline: 2px solid transparent; box-shadow: 0 4px 18px #00000059; }
 .people-heading { padding-block: 10px; gap: 8px; }
 .people-heading h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 #person-add { width: auto; padding: 8px 12px; font-size: 14px; white-space: nowrap; }
@@ -84,7 +84,7 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 .navigation {
   width: min(100%, 760px); background: var(--paper); border: 1px solid var(--line);
   border-bottom: 0; border-radius: 0; box-shadow: none;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .navigation button { color: var(--muted); font-size: 14px; border-radius: 8px; min-height: 52px; }
 .navigation button.active { background: var(--brand-soft); color: var(--brand-dark); }
@@ -351,12 +351,12 @@ html { overflow-x: clip; }
 .follow-up-section .bulk-toolbar { margin-top: 12px; }
 
 /* Fields: a tint instead of a frame; the active one turns white and lifts. */
-input:not([type=checkbox], [type=radio], [type=range], #search), select, .filters select, textarea {
+input:not([type=checkbox], [type=radio], [type=range], #search, #memo-search), select, .filters select, textarea {
   border: 0; border-radius: 12px; color: var(--ink); background-color: var(--field); box-shadow: none; font-weight: 400;
 }
 .filters select { min-height: 48px; }
 .filters label { color: var(--ink); }
-input:not([type=checkbox], [type=radio], [type=range], #search):focus, select:focus, .filters select:focus, textarea:focus, #memo-export-preview:focus {
+input:not([type=checkbox], [type=radio], [type=range], #search, #memo-search):focus, select:focus, .filters select:focus, textarea:focus, #memo-export-preview:focus {
   background-color: #fff; box-shadow: var(--focus-shadow); outline: 2px solid transparent;
 }
 label, #composer .conversation-fields label, #composer .conversation-fields label span { color: var(--ink); }
@@ -466,3 +466,12 @@ details[open] > summary:not(.follow-up-more-trigger, .profile-details > summary)
   #view-people > .card:first-child, #recent-section, .view > .roster-results { padding-inline: 0; }
   .person-card, .view > .card > .stack > .person-card:last-child { padding-inline: 13px; }
 }
+
+.people-tabs { margin: 16px 0 0; background: #d9efe3; }
+.people-tabs button { flex: 1 1 0; font-size: 14px; }
+#view-recent { padding-top: 14px; }
+#memo-search-count { margin: 0 4px 12px; }
+#memo-search-count:empty { display: none; }
+#memo-search-results { display: grid; gap: 10px; }
+#memo-search-results:empty { display: none; }
+#memo-search-results :is(.memo-result, .empty) { border-radius: 16px; background: var(--paper); box-shadow: var(--panel-shadow); }

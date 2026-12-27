@@ -9,7 +9,9 @@ test("V10 has its own entry and preserves the shared app controls", () => {
   assert.match(header, /id="search"/);
   const nav = html.match(/<nav id="navigation"[\s\S]*?<\/nav>/)?.[0];
   assert.deepEqual([...nav.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]),
-    ["people", "topics", "recent", "more"]);
+    ["people", "topics", "more"]);
+  const listTabs = html.match(/<div id="people-tabs"[\s\S]*?<\/div>/)?.[0];
+  assert.deepEqual([...listTabs.matchAll(/data-view="([^"]+)"/g)].map(match => match[1]), ["people", "recent"]);
   assert.match(html, /id="follow-up-search"/);
   assert.match(html, /id="welcome-settings"/);
 });

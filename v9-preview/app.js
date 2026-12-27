@@ -4174,6 +4174,17 @@ function switchView(view) {
   state.view = view;
   if (v10) {
     byId("people-search-bar").hidden = view !== "people";
+    // V10 lists everyone and recent talks under one tab; each side has its own search in the bar.
+    const listTabs = byId("people-tabs");
+    if (listTabs) {
+      listTabs.hidden = !["people", "recent"].includes(view);
+      byId("memo-search-bar").hidden = view !== "recent";
+      listTabs.querySelectorAll("button").forEach((node) => {
+        const active = node.dataset.view === view;
+        node.classList.toggle("active", active);
+        node.setAttribute("aria-pressed", String(active));
+      });
+    }
     if (view !== previous && [view, previous].includes("follow-ups")) {
       organizer.ids.clear();
       renderMemoOrganizer();
@@ -4183,7 +4194,8 @@ function switchView(view) {
     node.hidden = node.id !== `view-${view}`;
   });
   document.querySelectorAll("#navigation button").forEach((node) => {
-    const activeView = v10 && ["follow-ups", "roster"].includes(view) ? "more" : view;
+    const activeView = v10 && ["follow-ups", "roster"].includes(view) ? "more"
+      : view === "recent" && byId("people-tabs") ? "people" : view;
     const active = node.dataset.view === activeView;
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page");
@@ -4376,6 +4388,10 @@ function bindEvents() {
     renderPeople();
   });
   byId("navigation").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-view]");
+    if (button) switchView(button.dataset.view);
+  });
+  byId("people-tabs")?.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-view]");
     if (button) switchView(button.dataset.view);
   });

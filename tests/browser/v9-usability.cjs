@@ -307,6 +307,35 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
   } finally {await context.close();}
 });
 
+for (const width of [320,1194]) test(`V10 switches between everyone and recent talks above the list at ${width}px`,async()=>{
+  const {page,context}=await fixture(width,{version:10});
+  try {
+    const tabs=page.locator('#people-tabs'),tab=name=>tabs.getByRole('button',{name,exact:true});
+    const nav=name=>page.locator('#navigation').getByRole('button',{name,exact:true});
+    assert.deepEqual((await page.locator('#navigation button').allInnerTexts()).map(text=>text.trim()),['人物','話題','その他']);
+    const top=async()=>(await tabs.boundingBox()).y;
+    const before=await top();
+    await tab('最近話した').click();
+    assert.equal(await tab('最近話した').getAttribute('aria-pressed'),'true');
+    assert.equal(await nav('人物').getAttribute('aria-current'),'page');
+    assert.equal(await top(),before);
+    // One search box at a time: names on one side, talks on the other.
+    assert.deepEqual(await page.locator('input[type=search]:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),['memo-search']);
+    await page.locator('#recent-list .person-card').first().waitFor();
+    await page.locator('#memo-search').fill('スタジアム');
+    assert.equal(await page.locator('#recent-list').isVisible(),false);
+    await page.locator('#memo-search-results .memo-result').click();
+    await page.locator('#detail-body .conversation').first().waitFor();
+    await page.locator('#detail-close').click();
+    assert.equal(await tab('最近話した').getAttribute('aria-pressed'),'true');
+    await tab('すべて').click();
+    assert.deepEqual(await page.locator('input[type=search]:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),['search']);
+    await nav('話題').click();
+    assert.equal(await tabs.isVisible(),false);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  } finally {await context.close();}
+});
+
 for (const version of [9,10]) test(`V${version} photo-only conversation survives upload failure and can be edited into a mixed memo`,async()=>{
   const {page,context}=await fixture(390,{version});
   try {
