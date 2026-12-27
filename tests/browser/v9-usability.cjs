@@ -266,6 +266,32 @@ test('V10 keeps the done button without link columns, viewers get plain rows, an
   }
 });
 
+for (const width of [390,1194]) test(`V10 entry screens use shadowed panels instead of frames at ${width}px`,async()=>{
+  const {page,context}=await fixture(width,{version:10});
+  try {
+    const framed=selector=>page.locator(selector).evaluateAll(nodes=>nodes.flatMap(root=>[root,...root.querySelectorAll('*')])
+      .filter(node=>node.checkVisibility() && !node.closest('svg') && !node.matches('input[type=checkbox],input[type=radio]'))
+      .filter(node=>{const style=getComputedStyle(node);return parseFloat(style.borderLeftWidth)>0 && parseFloat(style.borderRightWidth)>0;})
+      .map(node=>node.id || node.className));
+    const shadow=selector=>page.locator(selector).evaluate(node=>getComputedStyle(node).boxShadow);
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    await page.locator('#composer-open').click();
+    const [note,photo]=['#conversation-note-section','#conversation-photo-section'];
+    await page.locator(note).locator('textarea').focus();
+    assert.deepEqual(await framed('#composer'),[]);
+    assert.notEqual(await shadow(photo),'none');
+    // Without a frame, the active panel is told apart by a stronger shadow.
+    assert.notEqual(await shadow(note),await shadow(photo));
+    assert.equal(await page.locator('#composer .overlay-head').evaluate(node=>node.getBoundingClientRect().width===document.documentElement.clientWidth),true);
+    await page.locator('#composer-close').click();
+    await page.locator('#person-edit').click();
+    await page.locator('#person-name').focus();
+    assert.deepEqual(await framed('#person-editor'),[]);
+    assert.notEqual(await shadow('#person-name'),await shadow('#person-kana'));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  } finally {await context.close();}
+});
+
 for (const version of [9,10]) test(`V${version} photo-only conversation survives upload failure and can be edited into a mixed memo`,async()=>{
   const {page,context}=await fixture(390,{version});
   try {
