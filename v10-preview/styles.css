@@ -8,10 +8,12 @@
   --brand-dark: #153e33;
   --brand-soft: #e9f0ea;
   --brand-pale: #f3f7f4;
+  --canvas: #e8f5ec;
+  --panel-shadow: 0 1px 3px #1539330f;
 }
 
 body {
-  background: var(--paper);
+  background: var(--canvas);
   color: var(--ink);
   font: 400 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
 }
@@ -79,13 +81,12 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 .navigation button { color: var(--muted); font-size: 14px; border-radius: 8px; min-height: 52px; }
 .navigation button.active { background: var(--brand-soft); color: var(--brand-dark); }
 .navigation button.active::after {
-  display: block; bottom: 3px; width: 12px; height: 2px; background: var(--brand-dark);
+  display: block; bottom: 3px; left: 50%; width: 12px; margin-left: -6px; height: 2px; background: var(--brand-dark);
 }
 .primary, .secondary, .quiet-button { border-radius: 8px; min-height: 44px; }
 .primary { background: var(--brand); }
 .primary:hover { background: var(--brand-dark); }
 .overlay-head, .detail-actions { background: var(--paper); border-color: var(--line); }
-#person-detail .prep-card { background: var(--wash); border-color: var(--line); border-radius: 9px; }
 .prep-card .section-heading { margin-bottom: 8px; }
 .prep-card .topic-library-button { white-space: nowrap; }
 .prep-label, .prep-date { color: var(--muted); font-size: 14px; }
@@ -95,7 +96,6 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
   flex: 1; margin: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere;
   font-size: 20px; font-weight: 700;
 }
-#person-detail .compact-person-identity { padding: 14px 0; row-gap: 8px; }
 .compact-person-copy > p:first-child { margin-top: 0; }
 #person-detail .opens-memo .follow-up-copy { position: relative; padding-right: 22px; }
 .opens-memo .follow-up-body::after { position: absolute; inset: 0; content: ""; }
@@ -158,10 +158,47 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 .v10-guide-content .text-button { display: block; min-height: 44px; margin: 4px auto 0; }
 .v10-guide-content form { display: grid; gap: 14px; }
 
+/* Borderless white panels on a pale green canvas. */
+.view > .card, #person-detail .card, #person-detail .compact-person-identity, #person-detail .prep-card {
+  background: var(--paper); border: 0; border-radius: 14px; box-shadow: var(--panel-shadow);
+}
+.view { padding-top: 6px; }
+.view > .card, #view-people > .card:first-child { padding: 14px 16px; margin: 0 0 12px; }
+.view > .card > .stack > :last-child, .more-list button:last-child { border-bottom: 0; }
+.more-list { border-top: 0; }
+#person-detail { background: var(--canvas); }
+#person-detail .detail-head, #person-detail .detail-actions {
+  width: 100%; padding-inline: max(16px, calc((100% - 688px) / 2));
+}
+#person-detail .detail-body { width: 100%; margin-inline: auto; padding: 10px 12px 20px; }
+#person-detail .card, #person-detail .compact-person-identity, #person-detail .prep-card {
+  padding: 14px 16px; margin: 0 0 10px;
+}
+#person-detail .compact-person-identity { row-gap: 8px; }
+#person-detail .prep-card .section-heading { align-items: center; margin-bottom: 2px; }
+#person-detail .follow-up-item:last-child, #person-detail .conversation:last-child { border-bottom: 0; padding-bottom: 0; }
+#person-detail .profile-details { padding: 2px 4px; }
+#person-detail .conversation { margin: 0; padding: 4px 0 14px; }
+#person-detail .conversation::before { display: none; }
+#topic-browser .topic-option, #follow-up-list .organize-row {
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none;
+}
+#topic-browser .topic-option { padding-inline: 0; }
+#follow-up-list .organize-choice { padding-inline: 4px; }
+#topic-browser .topic-option:last-child, #follow-up-list .organize-row:last-child { border-bottom: 0; }
+
 @media (min-width: 760px) {
   .topbar::before { inset-inline: -16px; }
 }
 @media (max-width: 360px) {
   .detail-head #detail-title { font-size: 18px; }
+  .view > .card, #view-people > .card:first-child,
+  #person-detail .card, #person-detail .compact-person-identity { padding-inline: 13px; }
+  #person-detail .detail-body { padding-inline: 10px; }
+  #person-detail .profile-details { padding-inline: 2px; }
+  #person-detail .section-heading { flex-wrap: nowrap; gap: 6px; }
+  #person-detail .section-heading h2 { font-size: 16px; white-space: nowrap; }
+  #person-detail .section-heading .section-title-with-count, #person-detail .section-controls { gap: 5px; }
+  #person-detail .section-heading button { padding-inline: 8px; white-space: nowrap; }
   .v10-guide-header, .v10-guide-content { padding-inline: 16px; }
 }
