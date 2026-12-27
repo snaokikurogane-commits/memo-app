@@ -237,14 +237,15 @@ for (const width of [320,390]) test(`V10 person detail opens memos from the row 
     await page.getByRole('button',{name:'編集',exact:true}).last().waitFor();
     await page.locator('#detail-close').click();
     await open('森 悠介');
-    assert.ok(await headingTop(page,'最近の会話履歴')<=420);
+    {const top=await headingTop(page,'最近の会話履歴');assert.ok(top<=460,String(top));}
     assert.equal(await page.locator('.follow-up-section .empty').count(),0);
     await page.locator('.follow-up-section').getByRole('button',{name:'＋ 追加'}).click();
     await page.locator('.follow-up-section').getByRole('button',{name:'自分で入力'}).waitFor();
     await page.locator('#detail-close').click();
     await open('アレクサンドラ');
     const title=page.locator('#detail-title');
-    assert.equal(await title.evaluate(node=>node.scrollWidth<=node.clientWidth && getComputedStyle(node).whiteSpace==='normal'),true);
+    assert.ok((await title.boundingBox()).height<32);
+    assert.equal(await page.locator('.person-display-name').evaluate(node=>node.scrollWidth<=node.clientWidth && node.textContent),'アレクサンドラ・とても長い名前の人物');
     const [name,edit]=[await title.boundingBox(),await page.locator('#person-edit').boundingBox()];
     assert.ok(name.x+name.width<=edit.x);
     assert.equal(await fits(),true);

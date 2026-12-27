@@ -240,7 +240,8 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 .detail-head #person-edit { color: #fff; background: #ffffff1f; border: 0; border-radius: 10px; }
 .detail-head #detail-title { color: #fff; opacity: 0; transition: opacity 160ms ease; }
 .name-scrolled .detail-head #detail-title { opacity: 1; }
-#person-detail:not(.name-scrolled) .detail-head #detail-title { white-space: nowrap; overflow: hidden; }
+/* The full name wraps in the hero, so the bar can stay one line high. */
+#person-detail .detail-head #detail-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #person-detail .detail-body { width: 100%; max-width: none; padding: 0 max(16px, calc((100% - 688px) / 2)) 24px; overflow-x: hidden; }
 #person-detail .compact-person-identity {
   position: relative; margin: 0; padding: 2px 2px 44px; row-gap: 12px; color: #fff; border-radius: 0;
