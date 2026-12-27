@@ -278,6 +278,12 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
     const tile=selector=>page.locator(selector).first().evaluate(node=>{const style=getComputedStyle(node);return [style.backgroundColor,style.color,style.boxShadow!=='none'];});
     const white=['rgb(255, 255, 255)','rgb(25, 40, 34)',true];
     assert.deepEqual(await tile('#people-list .person-avatar'),white);
+    // Every person is a separate panel; there is no rule between them and no panel around them.
+    assert.deepEqual(await tile('#people-list .person-card'),white);
+    assert.deepEqual(await framed('.people-directory'),[]);
+    assert.equal(await shadow('.people-directory'),'none');
+    const [first,second]=await page.locator('#people-list .person-card').evaluateAll(cards=>cards.slice(0,2).map(card=>card.getBoundingClientRect().toJSON()));
+    assert.ok(second.top-first.bottom>=8);
     await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
     await page.locator('#composer-open').click();
     const [note,photo]=['#conversation-note-section','#conversation-photo-section'];

@@ -447,3 +447,22 @@ details[open] > summary:not(.follow-up-more-trigger, .profile-details > summary)
 @media (forced-colors: active) {
   input, select, textarea, button { border: 1px solid; }
 }
+
+/* Each person is a panel on the canvas, so the lists need neither an outer panel nor rules. */
+#view-people > .people-directory, #recent-section, .view > .roster-results {
+  padding: 0; background: none; box-shadow: none; border-radius: 0;
+}
+#view-people > .people-directory:first-child { padding: 0; }
+.people-heading { padding: 0 4px 12px; margin: 0; border: 0; }
+#recent-section > h2, .roster-results > .muted { margin: 4px 4px 12px; }
+#person-add { background: var(--paper); box-shadow: var(--panel-shadow); }
+#people-list, #recent-list, #roster-list { display: grid; gap: 10px; }
+.person-card, .view > .card > .stack > .person-card:last-child {
+  padding: 13px 16px; border: 0; border-radius: 16px; background: var(--paper); box-shadow: var(--panel-shadow);
+}
+.person-card:hover { border-radius: 16px; background: var(--paper); box-shadow: var(--raised-shadow); }
+#people-list > .empty, #recent-list > .empty, #roster-list > .empty { background: var(--paper); box-shadow: var(--panel-shadow); }
+@media (max-width: 360px) {
+  #view-people > .card:first-child, #recent-section, .view > .roster-results { padding-inline: 0; }
+  .person-card, .view > .card > .stack > .person-card:last-child { padding-inline: 13px; }
+}
