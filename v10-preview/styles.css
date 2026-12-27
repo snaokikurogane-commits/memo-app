@@ -113,14 +113,6 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 }
 #person-detail .follow-up-section.is-empty .section-heading { margin-bottom: 0; }
 #person-detail .follow-up-section.is-empty .follow-up-add-actions { margin-top: 8px; }
-.topic-reason { color: var(--brand-dark); background: var(--brand-soft); border-radius: 5px; padding: 2px 7px; font-size: 14px; }
-.topic-month, .topic-sensitivity, .topic-exit { color: var(--muted); font-size: 14px; }
-.topic-meta { flex-wrap: wrap; }
-.topic-option .topic-copy-button { align-self: center; }
-.topic-picker .topic-option:has(.topic-toggle):has(.topic-copy-button) {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
-.topic-option .topic-toggle { min-width: 44px; min-height: 44px; }
 .topic-toggle[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--brand); }
 .more-list { border-top: 1px solid var(--line); }
 .more-list button {
@@ -188,12 +180,11 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 #person-detail .profile-details { padding: 2px 4px; }
 #person-detail .conversation { margin: 0; padding: 4px 0 14px; }
 #person-detail .conversation::before { display: none; }
-#topic-browser .topic-option, #follow-up-list .organize-row {
+#follow-up-list .organize-row {
   border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none;
 }
-#topic-browser .topic-option { padding-inline: 0; }
 #follow-up-list .organize-choice { padding-inline: 4px; }
-#topic-browser .topic-option:last-child, #follow-up-list .organize-row:last-child { border-bottom: 0; }
+#follow-up-list .organize-row:last-child { border-bottom: 0; }
 
 @media (max-width: 360px) {
   .detail-head #detail-title { font-size: 18px; }
@@ -301,7 +292,7 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 }
 
 /* Every secondary screen: green bar, pale canvas, borderless white panels, tinted fields. */
-:root { --field: #eaf5ee; --focus-shadow: 0 0 0 1px #0f815714, 0 5px 20px #0f815747; }
+:root { --field: #f3f5f4; --field-line: inset 0 -1px #7d8a83; --focus-shadow: 0 0 0 1px #0f815714, 0 5px 20px #0f815747; }
 html, body { background: var(--canvas); }
 /* The bars run edge to edge on wide screens; their contents stay in the reading column. */
 html { overflow-x: clip; }
@@ -330,7 +321,7 @@ html { overflow-x: clip; }
 :is(#conversation-note-section, #next-topics-section, #conversation-photo-section, #conversation-ask-next-label, #composer-options),
 .person-form-content > .form-section, .backup-body > .card,
 #image-method-options, #illustration-panel, #photo-panel,
-.memo-export-list, .memo-export .memo-export-options, .topic-picker .topic-option {
+.memo-export-list, .memo-export .memo-export-options, .topic-option {
   margin: 0 0 14px; padding: 14px 18px; background: var(--paper); border: 0; border-radius: 8px; box-shadow: var(--panel-shadow);
 }
 .person-form-content > .form-section { padding-block: 18px; }
@@ -349,9 +340,9 @@ html { overflow-x: clip; }
 .follow-up-add-actions { border: 0; border-radius: 8px; background: var(--brand-pale); }
 .follow-up-section .bulk-toolbar { margin-top: 12px; }
 
-/* Fields: a tint instead of a frame; the active one turns white and lifts. */
+/* Fields are grey with a writing line, buttons are green; the active field turns white and lifts. */
 input:not([type=checkbox], [type=radio], [type=range], #search, #memo-search), select, .filters select, textarea {
-  border: 0; border-radius: 8px; color: var(--ink); background-color: var(--field); box-shadow: none; font-weight: 400;
+  border: 0; border-radius: 8px; color: var(--ink); background-color: var(--field); box-shadow: var(--field-line); font-weight: 400;
 }
 .filters select { min-height: 48px; }
 .filters label { color: var(--ink); }
@@ -362,7 +353,7 @@ label, #composer .conversation-fields label, #composer .conversation-fields labe
 #composer .ask-next-label small { color: var(--muted); }
 label:not(:has(input[type=checkbox], input[type=radio])):focus-within, #composer .conversation-fields label:is(#conversation-note-section, #next-topics-section):focus-within, #composer #conversation-note-section:focus-within > span { color: var(--brand); }
 /* On the canvas itself a field is a white panel, like everything else. */
-#topic-picker .topic-search-label input:not(:focus), #memo-export-preview:not(:focus) { background-color: #fff; box-shadow: var(--panel-shadow); }
+#topic-picker-body .topic-search-label input:not(:focus), #memo-export-preview:not(:focus) { background-color: #fff; box-shadow: var(--panel-shadow); }
 input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--brand); }
 ::placeholder { font-weight: 400; }
 
@@ -387,7 +378,7 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
 :is(.image-method, .illustration-option, .tag-categories button, .tag-options button, .topic-filter-row button, .topic-option .topic-toggle)[aria-pressed=true] {
   color: #fff; background: var(--brand); border: 0; outline: 0; box-shadow: none;
 }
-.topic-reason, #person-add { color: var(--ink); }
+#person-add { color: var(--ink); }
 
 /* Pictures, tags and initials are flat neutral tiles with dark text; only panels cast a shadow. */
 .person-avatar, .person-avatar-edit, .person-tag-chip, .tag-options button, .illustration-option, .person-interest-icon, #person-detail .detail-interest {
@@ -508,3 +499,56 @@ details[open] > summary:not(.follow-up-more-trigger, .profile-details > summary)
 #person-detail .card { margin-bottom: 10px; }
 #person-detail .prep-card .section-heading h2 { color: var(--muted); }
 .prep-card .prep-recap { font-size: 20px; font-weight: 600; }
+
+/* Topics: the question leads at full width; where it came from and what to do with it stay quiet. */
+#view-topics { padding-top: 0; }
+.view > #topic-browser { margin: 0; padding: 0; background: none; box-shadow: none; }
+#topic-browser .topic-picker-body { width: 100%; max-width: none; padding: 0; }
+#topic-browser #topic-list-help { display: none; }
+/* The band reaches the screen edges although the row itself scrolls. */
+.topic-tabs:not(.people-tabs) {
+  background: var(--paper); box-shadow: 0 0 0 100vmax var(--paper); clip-path: inset(0 -100vmax);
+}
+.topic-picker > .topic-picker-body { padding-top: 0; }
+.topic-search-label { margin: 14px 0; }
+.topic-list-heading { margin: 0 0 10px; }
+.topic-list-heading strong { font-weight: 600; }
+.topic-list { gap: 8px; }
+.topic-option {
+  grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 8px; margin: 0; padding: 12px 14px 6px;
+}
+.topic-option.selected { background: var(--paper); box-shadow: inset 4px 0 var(--brand), var(--panel-shadow); }
+.topic-option-copy { display: contents; }
+.topic-option-copy > * { grid-column: 1 / -1; }
+.topic-meta { flex-wrap: wrap; gap: 2px 12px; margin: 0; }
+.topic-meta > span { padding: 0; border-radius: 0; color: var(--muted); background: none; font-size: 13px; font-weight: 400; }
+.topic-title { margin: 2px 0 0; color: var(--muted); font-weight: 400; }
+.topic-question { margin-top: 2px; color: var(--ink); font-size: 17px; font-weight: 600; line-height: 1.5; }
+.topic-favorite, .topic-favorite.selected { width: 44px; height: 44px; margin: -12px -12px -10px auto; color: var(--muted); background: none; }
+.topic-favorite.selected { color: #9a6b00; }
+.topic-flow { margin-top: 8px; padding: 0; border: 0; background: none; gap: 6px; }
+.topic-option .topic-details-button { grid-column: 1; justify-self: start; min-height: 44px; margin: 0; padding: 0; color: var(--muted); font-weight: 400; }
+.topic-option .topic-copy-button { grid-column: -2; min-width: 0; min-height: 44px; padding: 0 2px; color: var(--brand-dark); background: none; font-size: 14px; font-weight: 600; }
+.topic-option .topic-copy-button:has(+ .topic-toggle) { grid-column: 2; padding-inline: 8px; }
+.topic-option .topic-toggle { grid-column: 3; width: 44px; height: 36px; margin: 4px 0; }
+
+/* Person detail: fewer lines on the green, so the notes and history start higher. */
+#person-detail .compact-person-identity { padding-bottom: 40px; row-gap: 8px; }
+.compact-person-copy > p { display: inline; }
+.compact-person-copy .person-display-name { margin-right: 8px; font-size: 25px; }
+.compact-person-copy .person-reading { white-space: nowrap; }
+.compact-person-copy .compact-person-assignment { margin-right: 12px; }
+.compact-person-copy .compact-person-assignment::before { white-space: pre; content: "\A"; }
+#person-detail .prep-card { padding: 8px 18px 14px; }
+#person-detail .prep-card .section-heading { justify-content: flex-start; margin: 0; }
+#person-detail .prep-card .section-heading > :last-child { margin-left: auto; }
+.prep-card .prep-recap { margin-top: 0; }
+#person-detail .card:not(.prep-card) { padding-block: 8px 12px; }
+#person-detail .follow-up-item { padding-block: 8px; }
+#person-detail .prep-card .section-heading > * { white-space: nowrap; }
+.bulk-toolbar button { border-radius: 6px; }
+@media (max-width: 360px) {
+  #person-detail .prep-card { padding-inline: 14px; }
+  .prep-card .section-heading .prep-date { font-size: 13px; }
+  .prep-card .topic-library-button svg, .prep-card .topic-library-button::before { display: none; }
+}

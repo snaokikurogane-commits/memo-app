@@ -1946,18 +1946,22 @@ function renderProfileDetails(detail) {
 
 function renderPrepCard(detail) {
   const card = el("section", "card prep-card");
+  const latest = detail.conversations.find((item) => conversationRecap(item));
+  const date = el(v10 && latest ? "span" : "p", "prep-date", latest ? dateText(latest.occurred_at) : "会話記録はまだありません");
   if (v10) {
     const heading = el("div", "section-heading");
     const topics = detailSectionButton("話題を探す", openTopicPicker);
     topics.classList.add("topic-library-button");
     topics.setAttribute("aria-label", "話題を探す");
-    heading.append(el("h2", "", "前回の話"), topics);
+    heading.append(el("h2", "", "前回の話"));
+    // The date shares the heading's line, so the talk itself starts higher.
+    if (latest) heading.append(date);
+    heading.append(topics);
     card.append(heading);
+    if (!latest) card.append(date);
   } else {
-    card.append(el("h2", "", "会う前に確認"), el("strong", "prep-label", "前回の話"));
+    card.append(el("h2", "", "会う前に確認"), el("strong", "prep-label", "前回の話"), date);
   }
-  const latest = detail.conversations.find((item) => conversationRecap(item));
-  card.append(el("p", "prep-date", latest ? dateText(latest.occurred_at) : "会話記録はまだありません"));
   if (latest) {
     const recap = conversationRecap(latest);
     card.append(el("p", `prep-recap${recap.length > 40 ? " is-long" : ""}`, recap));

@@ -338,6 +338,37 @@ for (const width of [320,1194]) test(`V10 switches between everyone and recent t
   } finally {await context.close();}
 });
 
+for (const width of [320,390]) test(`V10 leads with the question, the talk and the notes at ${width}px`,async()=>{
+  const {page,context}=await fixture(width,{version:10});
+  try {
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    await page.locator('.prep-recap').waitFor();
+    const box=selector=>page.locator(selector).first().evaluate(node=>node.getBoundingClientRect().toJSON());
+    // The date sits on the heading's line and stays on one line.
+    const [title,date,action]=[await box('.prep-card h2'),await box('.prep-card .prep-date'),await box('.prep-card .topic-library-button')];
+    assert.ok(date.top<title.bottom && date.bottom>title.top && date.height<30);
+    assert.ok(date.left>=title.right && date.right<=action.left);
+    // The conversation history heading is on the first screen.
+    const history=await page.getByRole('heading',{name:/^最近の会話履歴/}).evaluate(node=>node.getBoundingClientRect().bottom);
+    assert.ok(history<(await box('.detail-actions')).top);
+    await page.locator('#person-edit').click();
+    await page.locator('#person-name').focus();
+    const ground=target=>target.evaluate(node=>getComputedStyle(node).backgroundColor);
+    assert.notEqual(await ground(page.locator('#person-kana')),await ground(page.locator('#person-editor').getByRole('button',{name:'追加',exact:true}).first()));
+    await page.locator('#person-editor-close').click();
+    await page.locator('#detail-close').click();
+    await page.locator('#navigation').getByRole('button',{name:'話題',exact:true}).click();
+    const option='#topic-list .topic-option ';
+    await page.locator(option).first().waitFor();
+    const [card,question,copy,star]=[await box(option),await box(option+'.topic-question'),await box(option+'.topic-copy-button'),await box(option+'.topic-favorite')];
+    assert.ok(question.width>card.width-32 && copy.top>=question.bottom && star.bottom<=question.top+12);
+    assert.ok([copy,star].every(target=>target.height>=44));
+    await page.locator(option+'.topic-details-button').first().click();
+    assert.equal(await page.locator(option+'.topic-flow').first().isVisible(),true);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  } finally {await context.close();}
+});
+
 for (const version of [9,10]) test(`V${version} photo-only conversation survives upload failure and can be edited into a mixed memo`,async()=>{
   const {page,context}=await fixture(390,{version});
   try {
