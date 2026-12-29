@@ -4535,9 +4535,12 @@ async function boot() {
       },
     });
   } else welcome = bindWelcome(byId("welcome-dialog"));
+  // Only iOS sets this, and only for a page opened from the home screen.
+  document.documentElement.classList.toggle('home-screen-app', navigator.standalone === true);
   const updateViewport = () => {
     document.documentElement.style.setProperty('--visible-height',`${window.visualViewport?.height || window.innerHeight}px`);
     document.documentElement.style.setProperty('--visible-top',`${window.visualViewport?.offsetTop || 0}px`);
+    document.documentElement.classList.toggle('keyboard-open', window.innerHeight - (window.visualViewport?.height || window.innerHeight) > 120);
   };
   window.visualViewport?.addEventListener("resize", updateViewport);
   window.visualViewport?.addEventListener('scroll',updateViewport);

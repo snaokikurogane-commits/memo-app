@@ -274,7 +274,7 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
       .filter(node=>{const style=getComputedStyle(node);return parseFloat(style.borderLeftWidth)>0 && parseFloat(style.borderRightWidth)>0;})
       .map(node=>node.id || node.className));
     const shadow=selector=>page.locator(selector).evaluate(node=>getComputedStyle(node).boxShadow);
-    // Panels are white and cast a shadow; initials, tags and pictures are flat neutral tiles.
+    // Panels, hobby pictures and tags are white with a small shadow; initials are flat neutral tiles.
     const tile=selector=>page.locator(selector).first().evaluate(node=>{const style=getComputedStyle(node);return [style.backgroundColor,style.color,style.boxShadow!=='none'];});
     const white=['rgb(255, 255, 255)','rgb(25, 40, 34)',true], flat=['rgb(232, 238, 234)','rgb(25, 40, 34)',false];
     assert.deepEqual(await tile('#people-list .person-avatar'),flat);
@@ -300,11 +300,11 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
     await page.locator('#person-name').focus();
     assert.deepEqual(await framed('#person-editor'),[]);
     assert.notEqual(await shadow('#person-name'),await shadow('#person-kana'));
-    assert.deepEqual(await tile('.person-tag-chip'),flat);
+    assert.deepEqual(await tile('.person-tag-chip'),white);
     await page.locator('#person-editor-close').click();
     await page.locator('.person-avatar-edit').click();
     await page.getByRole('button',{name:'趣味の絵',exact:true}).click();
-    assert.deepEqual(await tile('.illustration-option:not(.selected)'),flat);
+    assert.deepEqual(await tile('.illustration-option:not(.selected)'),white);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   } finally {await context.close();}
 });
@@ -366,6 +366,28 @@ for (const width of [320,390]) test(`V10 leads with the question, the talk and t
     await page.locator(option+'.topic-details-button').first().click();
     assert.equal(await page.locator(option+'.topic-flow').first().isVisible(),true);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  } finally {await context.close();}
+});
+
+test('V10 keeps its bottom bars clear of the iPhone home bar, except above the keyboard',async()=>{
+  const {page,context}=await fixture(390,{version:10});
+  try {
+    const gap=(bar,item)=>page.evaluate(([bar,item])=>document.querySelector(bar).getBoundingClientRect().bottom-document.querySelector(item).getBoundingClientRect().bottom,[bar,item]);
+    const inBrowser=await gap('.navigation','.navigation button');
+    await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
+    await page.reload();
+    await page.locator('#people-list .person-card').first().waitFor();
+    assert.equal(await gap('.navigation','.navigation button')-inBrowser,20);
+    // The last person still scrolls clear of the taller bar.
+    await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+    assert.equal(await page.evaluate(()=>document.querySelector('#people-list .person-card:last-child').getBoundingClientRect().bottom<=document.querySelector('.navigation').getBoundingClientRect().top),true);
+    await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
+    await page.locator('#composer-open').click();
+    const save='.composer-actions .primary';
+    assert.ok(await gap('.composer-actions',save)>=30);
+    await page.locator('#conversation-note').focus();
+    await page.evaluate(()=>window.simulateKeyboard(500,0));
+    assert.ok(await gap('.composer-actions',save)<=12);
   } finally {await context.close();}
 });
 
