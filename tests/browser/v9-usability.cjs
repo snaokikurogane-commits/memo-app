@@ -307,6 +307,13 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
     await page.locator('.person-avatar-edit').click();
     await page.getByRole('button',{name:'趣味の絵',exact:true}).click();
     assert.deepEqual(await tile('.illustration-option:not(.selected)'),white);
+    const loaded=()=>page.locator('.illustration-option img').first().evaluate(async image=>{await image.decode();return image.src.includes('/v10-preview/icons/');});
+    assert.equal(await loaded(),true);
+    await page.locator('.illustration-option').nth(1).click();
+    assert.equal((await tile('.illustration-option.selected'))[0],'rgb(255, 255, 255)');
+    assert.notEqual(await shadow('.illustration-option.selected'),await page.locator('.illustration-option:not(.selected)').first().evaluate(node=>getComputedStyle(node).boxShadow));
+    // The icon has no ground of its own, so the initial must not show through it.
+    assert.equal(await page.locator('#avatar-preview .person-avatar-letter').isVisible(),false);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   } finally {await context.close();}
 });

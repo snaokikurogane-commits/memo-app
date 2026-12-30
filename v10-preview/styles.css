@@ -374,8 +374,8 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
   border: 0; color: var(--ink); background: var(--brand-soft); box-shadow: none;
 }
 :is(.secondary, .quiet-button, .photo-add-button, .topic-copy-button, .image-method):hover { background: #d1ecdd; }
-:is(.image-method, .illustration-option, .topic-filter-row button).selected, .topic-filter-row button.active,
-:is(.image-method, .illustration-option, .tag-categories button, .tag-options button, .topic-filter-row button, .topic-option .topic-toggle)[aria-pressed=true] {
+:is(.image-method, .topic-filter-row button).selected, .topic-filter-row button.active,
+:is(.image-method, .tag-categories button, .topic-filter-row button, .topic-option .topic-toggle)[aria-pressed=true] {
   color: #fff; background: var(--brand); border: 0; outline: 0; box-shadow: none;
 }
 #person-add { color: var(--ink); }
@@ -390,7 +390,6 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
 .person-avatar > :is(.person-avatar-interest, .card-art-thumbnail) { inset: 7%; width: 86%; height: 86%; border-radius: 50%; }
 .person-interest-icon { padding: 2px; border-radius: 6px; }
 .illustration-option { padding: 7px 7px 9px; border-radius: 8px; }
-.illustration-option img { border-radius: 6px; }
 .tag-options button { border-radius: 8px; }
 .tag-options { gap: 10px; margin-inline: -8px; padding: 4px 8px 14px; }
 .illustration-options { gap: 12px; }
@@ -398,7 +397,6 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
 .person-card { overflow: visible; }
 .person-tag-list { gap: 10px; }
 :is(.tag-options button, .illustration-option):hover { background: var(--brand-pale); }
-:is(.tag-options button, .illustration-option):is(.selected, [aria-pressed=true]) { color: #fff; background: var(--brand); }
 .primary { border: 0; }
 ::file-selector-button { margin-right: 12px; padding: 8px 14px; border: 0; border-radius: 6px; color: var(--brand-dark); background: #fff; font: inherit; font-size: 14px; font-weight: 700; }
 .image-method-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -565,3 +563,14 @@ details[open] > summary:not(.follow-up-more-trigger, .profile-details > summary)
 .navigation button svg { width: 27px; height: 27px; margin-bottom: 2px; }
 #person-detail .detail-actions, .composer-actions, .person-form-actions, .topic-picker > .topic-picker-actions { padding-bottom: var(--bar-bottom); }
 .shell { padding-bottom: calc(96px + var(--bar-bottom)); }
+
+/* The flat icon set has no ground of its own: it sits on the tile, the chip or the initial's circle. */
+.illustration-option { padding: 10px 7px 9px; }
+.illustration-option img { width: 64%; margin-inline: auto; border-radius: 0; background: none; }
+.person-interest-icon, .detail-interest-icon { padding: 0; border-radius: 0; background: none; }
+.person-avatar > .person-avatar-interest { inset: 19%; width: 62%; height: 62%; border-radius: 0; background: none; }
+.person-avatar:has(> .person-avatar-interest) > .person-avatar-letter { display: none; }
+/* A chosen tile keeps its white ground, so the icon's colour still reads; the green edge marks it. */
+:is(.tag-options button, .illustration-option):is(.selected, [aria-pressed=true]) {
+  color: var(--ink); background: var(--paper); box-shadow: 0 0 0 3px var(--brand);
+}

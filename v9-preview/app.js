@@ -1012,8 +1012,10 @@ function createCardArtwork(person, {thumbnail=false,draftUrl=null,interactive=fa
   return art;
 }
 
+// V10 draws every hobby and tag from one flat set; the file name is the icon's id.
+const iconSource=icon=>v10?`../v10-preview/icons/${icon.id}.svg?v=10-20261230`:icon.src.split('?')[0]+'?v=9-20261127-photo-notes';
 function interestImage(icon,className) {
-  const image=el('img',className);image.src=icon.src.split('?')[0]+'?v=9-20261127-photo-notes';
+  const image=el('img',className);image.src=iconSource(icon);
   image.alt=icon.label;image.width=40;image.height=40;image.loading='lazy';image.decoding='async';
   image.addEventListener('error',()=>{const fallback=el('span','interest-icon-fallback',icon.label);fallback.title=icon.label;image.replaceWith(fallback);});
   return image;
@@ -1030,7 +1032,7 @@ function createPersonAvatar(person,{draftUrl=null}={}) {
     image.alt = icon.label;
     image.decoding = "async";
     image.addEventListener("error", () => image.remove());
-    image.src = icon.src;
+    image.src = v10 ? iconSource(icon) : icon.src;
     avatar.append(image);
   }
   return avatar;
@@ -2501,7 +2503,7 @@ function renderAvatarIllustrations() {
     const image = el("img");
     image.alt = "";
     image.loading = "lazy";
-    image.src = item.src;
+    image.src = v10 ? iconSource(item) : item.src;
     button.type = "button";
     const selected = item.id === editor.interestId;
     button.classList.toggle("selected", selected);
