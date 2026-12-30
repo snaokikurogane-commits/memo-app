@@ -292,7 +292,7 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px
 }
 
 /* Every secondary screen: green bar, pale canvas, borderless white panels, tinted fields. */
-:root { --field: #f3f5f4; --field-line: inset 0 -1px #7d8a83; --focus-shadow: 0 0 0 1px #0f815714, 0 5px 20px #0f815747; }
+:root { --field: #f5f7f6; --field-line: inset 0 0 0 1px #a7b3ad; --tile-line: 0 0 0 1px #dbe2de; --focus-shadow: 0 0 0 1px #0f815714, 0 5px 20px #0f815747; }
 html, body { background: var(--canvas); }
 /* The bars run edge to edge on wide screens; their contents stay in the reading column. */
 html { overflow-x: clip; }
@@ -340,7 +340,7 @@ html { overflow-x: clip; }
 .follow-up-add-actions { border: 0; border-radius: 8px; background: var(--brand-pale); }
 .follow-up-section .bulk-toolbar { margin-top: 12px; }
 
-/* Fields are grey with a writing line, buttons are green; the active field turns white and lifts. */
+/* Fields are grey with the same fine edge on all four sides, buttons are green; the active field turns white and lifts. */
 input:not([type=checkbox], [type=radio], [type=range], #search, #memo-search), select, .filters select, textarea {
   border: 0; border-radius: 8px; color: var(--ink); background-color: var(--field); box-shadow: var(--field-line); font-weight: 400;
 }
@@ -383,7 +383,7 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
 /* Initials are flat neutral tiles; hobby pictures and tags are small white ones. Both carry dark text. */
 .person-avatar, .person-avatar-edit { color: var(--ink); background: var(--avatar); box-shadow: none; }
 .person-tag-chip, .tag-options button, .illustration-option, .person-interest-icon, #person-detail .detail-interest {
-  color: var(--ink); background: var(--paper); box-shadow: var(--panel-shadow);
+  color: var(--ink); background: var(--paper); box-shadow: var(--tile-line);
 }
 .person-interest-icon, #person-detail .detail-interest { box-shadow: none; }
 .person-avatar-edit > .person-avatar { box-shadow: none; }

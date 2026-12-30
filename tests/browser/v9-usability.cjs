@@ -300,6 +300,8 @@ for (const width of [390,1194]) test(`V10 entry screens use shadowed panels inst
     await page.locator('#person-name').focus();
     assert.deepEqual(await framed('#person-editor'),[]);
     assert.notEqual(await shadow('#person-name'),await shadow('#person-kana'));
+    // A resting field shows the same edge on all four sides, so its top does not melt into the panel.
+    assert.match(await shadow('#person-kana'),/ 0px 0px 0px 1px inset$/);
     assert.deepEqual(await tile('.person-tag-chip'),white);
     await page.locator('#person-editor-close').click();
     await page.locator('.person-avatar-edit').click();
