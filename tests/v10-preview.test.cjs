@@ -15,3 +15,11 @@ test("V10 has its own entry and preserves the shared app controls", () => {
   assert.match(html, /id="follow-up-search"/);
   assert.match(html, /id="welcome-settings"/);
 });
+
+test("every hobby and tag icon has a file in the V10 set", async () => {
+  const { interestIcons } = await import("../v9-preview/interest-icons.js");
+  const { tagChoices, tagIconForTag } = await import("../v9-preview/tag-library.js");
+  const ids = [...interestIcons, ...tagChoices().map(item => tagIconForTag(item.label)).filter(Boolean)].map(icon => icon.id);
+  assert.ok(new Set(ids).size > 70);
+  for (const id of new Set(ids)) assert.match(readFileSync(join(__dirname, `../v10-preview/icons/${id}.svg`), "utf8"), /^<svg /, id);
+});
