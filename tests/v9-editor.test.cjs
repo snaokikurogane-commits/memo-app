@@ -4,6 +4,7 @@ async function loadApp(sessionStorage) {
   const images=await import(pathToFileURL(join(__dirname,'../v9-preview/card-images.js')).href);
   const family=await import(pathToFileURL(join(__dirname,'../v9-preview/family.js')).href);
   const personAge=await import(pathToFileURL(join(__dirname,'../v9-preview/person-age.js')).href);
+  const relationship=await import(pathToFileURL(join(__dirname,'../v9-preview/relationship.js')).href);
   const tagLibrary=await import(pathToFileURL(join(__dirname,'../v9-preview/tag-library.js')).href);
   const drafts=await import(pathToFileURL(join(__dirname,'../v9-preview/conversation-drafts.js')).href);
   const flow=await import(pathToFileURL(join(__dirname,'../v9-preview/conversation-flow.js')).href);
@@ -25,7 +26,7 @@ async function loadApp(sessionStorage) {
     reset() {for (const id of ['conversation-note','conversation-recap','next-topics','follow-up-at']) if(elements.has(id)) elements.get(id).value='';}
   }
   const elements=new Map();
-  const context={...images,...family,...personAge,...tagLibrary,...drafts,...flow,...store,...interests,...presentation,...conversationPhotos,window:{sessionStorage},document:{createElement:tag=>new Node(tag),getElementById:id=>{if (!elements.has(id)) elements.set(id,new Node());return elements.get(id);}},console,Set,Map,Intl,Date,URL,crypto:globalThis.crypto};
+  const context={...images,...family,...personAge,...relationship,...tagLibrary,...drafts,...flow,...store,...interests,...presentation,...conversationPhotos,window:{sessionStorage},document:{createElement:tag=>new Node(tag),getElementById:id=>{if (!elements.has(id)) elements.set(id,new Node());return elements.get(id);}},console,Set,Map,Intl,Date,URL,crypto:globalThis.crypto};
   vm.createContext(context);
   const source=readFileSync(join(__dirname,'../v9-preview/app.js'),'utf8').replace(/^import\s+[^;]+;\r?\n/gm,'').replace(/\r?\nboot\(\);\s*$/,'');
   vm.runInContext(source,context);

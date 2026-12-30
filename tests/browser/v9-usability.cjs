@@ -87,7 +87,7 @@ test('V10 opens a short guide and provides topic pickup in the person detail',as
 test('V10 filters and completes only the selected memos and makes the change reversible',async()=>{
   const {page,context}=await fixture(320,{version:10});
   try {
-    await page.getByRole('button',{name:'その他',exact:true}).click();
+    await page.locator('#navigation').getByRole('button',{name:'その他',exact:true}).click();
     await page.getByRole('button',{name:'メモを整理',exact:true}).click();
     await page.locator('#follow-up-search').fill('佐藤 健太');
     const rows=page.locator('#follow-up-list .organize-row');
@@ -161,7 +161,7 @@ test('V10 starts with a direct add for new editors and hides writes for viewers'
     assert.ok(await page.locator('#topic-list .topic-copy-button').count());
     await page.locator('#topic-picker-close').click();
     await page.locator('#detail-close').click();
-    await page.getByRole('button',{name:'その他',exact:true}).click();
+    await page.locator('#navigation').getByRole('button',{name:'その他',exact:true}).click();
     await page.getByRole('button',{name:'メモを整理',exact:true}).click();
     assert.equal(await page.locator('#follow-up-list input').count(),0);
     assert.equal(await page.locator('#follow-up-complete').isVisible(),false);
@@ -447,7 +447,7 @@ for (const version of [9,10]) test(`V${version} photo-only conversation survives
     assert.doesNotMatch(exported,/\.jpg|blob:/);
     await page.locator('#memo-export-close').click();
     await page.locator('#detail-close').click();
-    if(version===10)await page.getByRole('button',{name:'その他',exact:true}).click();
+    if(version===10)await page.locator('#navigation').getByRole('button',{name:'その他',exact:true}).click();
     await page.locator('#backup-open').click();
     const password='a-fictional-test-password';
     await page.locator('#backup-password').fill(password);
@@ -742,4 +742,73 @@ test('late detail reads cannot supply another person’s export',async()=>{
     assert.match(await page.locator('#memo-export-list').innerText(),/書き出せる会話メモはありません/);
     assert.match(await page.locator('#detail-body h1').innerText(),/森 悠介/);
   } finally {release?.();await context.close();}
+});
+
+for(const width of [320,390,1194])test(`V10 registers a friend apart from work and filters the list at ${width}px`,async()=>{
+  const {page,context}=await fixture(width,{version:10});
+  const shot=async name=>{if(!process.env.V10_PROOF_DIR)return;await page.addStyleTag({content:'#toast,.toast{visibility:hidden!important}'});await page.screenshot({path:join(process.env.V10_PROOF_DIR,`relation-${name}-${width}.png`)});};
+  const fits=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+  try {
+    const filter=name=>page.locator('#people-filter').getByRole('button',{name,exact:true});
+    const cards=page.locator('#people-list .person-card');
+    await page.locator('#person-add').click();
+    assert.equal(await page.locator('#person-assignment-section').isVisible(),true);
+    assert.equal(await page.locator('#person-connection-field').isVisible(),false);
+    await page.locator('#person-name').fill('架空 友子');
+    await page.getByLabel('仕事',{exact:true}).uncheck();
+    await page.getByLabel('友人',{exact:true}).check();
+    assert.equal(await page.locator('#person-assignment-section').isVisible(),false);
+    await page.locator('#person-connection').fill('大学の友人');
+    await page.locator('#person-relationship').scrollIntoViewIfNeeded();
+    await shot('form');await fits();
+    await page.locator('#person-save').click();
+    await page.locator('.compact-person-assignment').getByText('大学の友人',{exact:true}).waitFor();
+    await shot('detail');
+    await page.locator('#detail-close').click();
+    await filter('家族・友人').click();
+    assert.equal(await page.locator('#people-count').innerText(),'1人');
+    assert.match(await cards.first().innerText(),/架空 友子[\s\S]*大学の友人/);
+    await shot('private');await fits();
+    await filter('その他').click();
+    assert.match(await page.locator('#people-list').innerText(),/「その他」の人物はまだ登録されていません/);
+    // The person without a workplace or a choice stays out of 仕事.
+    await filter('仕事').click();
+    assert.equal(await cards.count(),3);
+    await filter('全員').click();
+    assert.equal(await cards.count(),5);
+    await page.locator('#search').fill('大学の友人');
+    assert.equal(await cards.count(),1);
+    await page.locator('#search').clear();
+    // A colleague who is also a friend keeps the workplace and gains the connection.
+    await cards.filter({hasText:'田中 美咲'}).click();
+    await page.locator('#person-edit').click();
+    assert.equal(await page.getByLabel('仕事',{exact:true}).isChecked(),true);
+    await page.getByLabel('友人',{exact:true}).check();
+    assert.equal(await page.locator('#person-organization').inputValue(),'図書館');
+    await page.locator('#person-connection').fill('読書会の仲間');
+    await page.locator('#person-save').click();
+    await page.locator('.compact-person-assignment').getByText('図書館 / 地域連携室 · 読書会の仲間',{exact:true}).waitFor();
+    await page.locator('#detail-close').click();
+    await filter('家族・友人').click();assert.equal(await cards.count(),2);
+    await filter('全員').click();await shot('all');await fits();
+  } finally {await context.close();}
+});
+
+test('V10 hides a workplace without erasing it and leaves an assumed-work person unset',async()=>{
+  const {page,context}=await fixture(390,{version:10});
+  try {
+    const open=async()=>{await page.locator('#people-list .person-card').filter({hasText:'田中 美咲'}).click();await page.locator('#person-edit').click();};
+    const saved=()=>page.evaluate(async()=>{const {createClient}=await import('/tests/fixtures/v9-supabase.js');const c=createClient();
+      return {person:(await c.from('people').select('*').eq('person_id','demo-tanaka').single()).data,rows:(await c.from('assignments').select('*').eq('person_id','demo-tanaka')).data};});
+    const before=await saved();
+    await open();await page.locator('#person-save').click();await page.locator('#person-editor').waitFor({state:'hidden'});
+    assert.equal('relationship_kinds' in (await saved()).person,false);
+    await page.locator('#person-edit').click();
+    await page.getByLabel('友人',{exact:true}).check();
+    await page.getByLabel('仕事',{exact:true}).uncheck();
+    await page.locator('#person-save').click();await page.locator('#person-editor').waitFor({state:'hidden'});
+    const after=await saved();
+    assert.deepEqual(after.person.relationship_kinds,['friend']);
+    assert.deepEqual(after.rows,before.rows);
+  } finally {await context.close();}
 });

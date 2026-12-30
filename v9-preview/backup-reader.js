@@ -1,5 +1,6 @@
 import {decryptBackup} from './backup-crypto.js?v=9-20261127-photo-notes';
 import {conversationPhotoPaths} from './conversation-photos.js?v=9-20261127-photo-notes';
+import {relationshipOptions,savedRelationshipKinds} from './relationship.js?v=9-20261230-relation';
 import {personAgeSummary} from './person-age.js?v=9-20261006-age';
 import {verifyPhotoBlob} from './jpeg.js';
 let opened=null;
@@ -37,6 +38,9 @@ function renderPeople() {
     details.addEventListener('toggle',()=>{
       if (!details.open || details.dataset.loaded) return;details.dataset.loaded='true';
       const copy=node('div','','reader-person-copy');const cover=photo(person,'reader-photo-preview');if (cover) copy.append(cover);
+      const kinds=savedRelationshipKinds(person);
+      if (kinds.length || person.connection_note) copy.append(node('h3','関係'),node('p',
+        [relationshipOptions.filter(option=>kinds.includes(option.id)).map(option=>option.label).join('・'),person.connection_note].filter(Boolean).join(' / ')));
       const assignments=opened.tables.assignments.filter(row=>row.person_id===person.person_id);
       copy.append(node('h3','所属履歴'));
       assignments.forEach(row=>copy.append(node('p',[row.fiscal_year,row.organization,row.department,row.role].filter(Boolean).join(' / '))));

@@ -3,6 +3,7 @@ import { normalizeCardImage, resolveCardArtwork, PhotoStore, preparePhoto, persi
 import {isChildrenTag, childrenInfo, childrenProfileTags, childrenPresenceAfterTagEdit, currentChildAge} from './family.js?v=9-20261127-photo-notes';
 import {isFamilyTag, tagChoices, tagCategories, tagIconForTag} from './tag-library.js?v=9-20261127-photo-notes';
 import {personAgeValues, personAgeSummary, personAgeInputs} from './person-age.js?v=9-20261127-photo-notes';
+import {relationshipFilters,savedRelationshipKinds,matchesRelationshipFilter,relationshipLine,relationshipSearchText,relationshipValues} from './relationship.js?v=9-20261230-relation';
 import {ConversationDrafts} from './conversation-drafts.js?v=9-20261127-photo-notes';
 import {createConversationJob,saveConversationJob,followUpQuote} from './conversation-flow.js?v=9-20261127-photo-notes';
 import {SupabaseConversationStore} from './conversation-store.js?v=9-20261127-photo-notes';
@@ -188,6 +189,8 @@ const state = {
   view: "people",
   topicBrowseScroll: 0,
   peopleLimit: 50,
+  relationshipFilter: 'all',
+  relationshipAvailable: false,
   expandedFollowUps: false,
   expandedConversations: false,
   followUpAddOpen: false,
@@ -658,7 +661,8 @@ function personSearchText(person) {
       person.name_kana,
       ...(Array.isArray(person.aliases) ? person.aliases : []),
       ...(Array.isArray(person.profile_tags) ? person.profile_tags : []),
-      assignmentText(person.assignment),
+      relationshipLine(person, person.assignment, assignmentText(person.assignment)),
+      relationshipSearchText(person),
       childrenInfo(person).hasChildren ? `子どもあり 子供あり 子どもがいる ${childrenInfo(person).label}` : '',
     ].join(" "),
   );
@@ -880,12 +884,13 @@ function missingCardFields(error) {
 
 async function selectWithCardFields(fetchRows) {
   const base="person_id,canonical_name,name_kana,aliases,profile_tags,active_status";
-  let optional=["card_style","card_tint","card_tone","icon_style","icon_frame","card_image","age_info","children_present"];
+  let optional=["card_style","card_tint","card_tone","icon_style","icon_frame","card_image","age_info","children_present","relationship_kinds","connection_note"];
   for (;;) {
     const result=await fetchRows([base,...optional].join(","));
     if (!result.error) {
       state.personAgeAvailable=optional.includes('age_info');
       state.childrenPresenceAvailable=optional.includes('children_present');
+      state.relationshipAvailable=['relationship_kinds','connection_note'].every(field=>optional.includes(field));
       state.cardImageAvailable=optional.includes("card_image");
       state.cardFieldsAvailable=["card_style","icon_style","icon_frame"].every(field=>optional.includes(field));
       state.cardTintAvailable=optional.includes("card_tint");
@@ -1036,7 +1041,7 @@ function createPersonAvatar(person,{draftUrl=null}={}) {
   return avatar;
 }
 
-function personCard(person, context = null) {
+function personCard(person, context = null, affiliation = relationshipLine(person, person.assignment, assignmentText(person.assignment))) {
   const button = el(
     "button",
     "person-card",
@@ -1048,7 +1053,7 @@ function personCard(person, context = null) {
   if(hobbies.length){const cues=el('span','person-interests');hobbies.slice(0,3).forEach(icon=>cues.append(interestImage(icon,'person-interest-icon')));
     if(hobbies.length>3)cues.append(el('span','interest-more',`＋${hobbies.length-3}`));nameRow.append(cues);}
   left.append(nameRow);
-  left.append(el("div", "assignment", assignmentText(person.assignment)));
+  left.append(el("div", "assignment", affiliation));
   const profileTags = Array.isArray(person.profile_tags) ? person.profile_tags.filter(tag=>tag && !isChildrenTag(tag) && !interestIconForTag(tag)) : [];
   const childLabel = childrenInfo(person).label;
   if (childLabel) left.append(el('div','children-badge',childLabel));
@@ -1080,8 +1085,12 @@ function renderPeople() {
   const target = byId("people-list");
   const query = normalize(byId("search").value);
   const people = state.directory.filter((person) =>
+    matchesRelationshipFilter(person, person.assignment, state.relationshipFilter) &&
     personSearchText(person).includes(query),
   );
+  byId("people-filter")?.querySelectorAll("button").forEach((node) => {
+    node.setAttribute("aria-pressed", String(node.dataset.relationship === state.relationshipFilter));
+  });
   byId("people-count").textContent = `${people.length}人`;
   clear(target);
   people
@@ -1090,7 +1099,9 @@ function renderPeople() {
       target.append(personCard(person, person.latestConversation)),
     );
   if (!people.length) {
-    const text = v10 && !query ? "人物はまだ登録されていません" : "該当する人物がいません";
+    const filter = relationshipFilters.find((item) => item.id === state.relationshipFilter);
+    const text = !v10 || query ? "該当する人物がいません"
+      : filter?.kinds ? `「${filter.label}」の人物はまだ登録されていません` : "人物はまだ登録されていません";
     target.append(el("div", "empty", text));
   }
   byId("load-more").hidden = people.length <= state.peopleLimit;
@@ -1585,7 +1596,7 @@ function renderRoster() {
   clear(target);
   rows.forEach((assignment) => {
     const person = personById(assignment.person_id);
-    const card = personCard(Object.assign({}, person, { assignment }), null);
+    const card = personCard(Object.assign({}, person, { assignment }), null, assignmentText(assignment));
     target.append(card);
   });
   if (!rows.length)
@@ -1740,15 +1751,7 @@ function identityCard(detail, options = {}) {
     el(
       "div",
       "identity-assignment",
-      latestAssignment
-        ? [
-            latestAssignment.organization,
-            latestAssignment.department,
-            latestAssignment.role,
-          ]
-            .filter(Boolean)
-            .join(" / ")
-        : "所属未登録",
+      relationshipLine(person, latestAssignment, assignmentText(latestAssignment)),
     ),
   );
   const profileTags = Array.isArray(person.profile_tags)
@@ -1833,7 +1836,7 @@ function renderProfileDetails(detail) {
   const assignmentSection = el("section", "profile-subsection");
   assignmentSection.append(el("h3", "", "所属履歴"));
   const timeline = el("div", "timeline");
-  detail.assignments.forEach((assignment) => {
+  detail.assignments.filter((row) => row.verified_status !== "superseded").forEach((assignment) => {
     const item = el("div", "timeline-item");
     item.append(
       el(
@@ -1981,7 +1984,7 @@ function compactPersonIdentity(detail) {
   } else copy.append(el('h1','',person.canonical_name));
   if(person.name_kana)copy.append(el('p','person-reading',person.name_kana));
   const assignment=currentAssignment(detail.assignments);
-  copy.append(el('p','compact-person-assignment',assignment?[assignment.organization,assignment.department,assignment.role].filter(Boolean).join(' / '):'所属未登録'));
+  copy.append(el('p','compact-person-assignment',relationshipLine(person,assignment,assignmentText(assignment))));
   const age=personAgeSummary(person.age_info),family=childrenInfo({...person,hasKnownChildren:person.hasKnownChildren || detail.familyMembers?.some(member=>member.relationship==='child')}).label;
   if(age.ageLabel || age.birthdayLabel || family)copy.append(el('p','compact-person-attributes',[age.ageLabel,age.birthdayLabel,family].filter(Boolean).join(' · ')));
   if (canEditPeople() && state.cardImageAvailable) {
@@ -2708,6 +2711,38 @@ function renderPersonAgeEditor() {
   }
 }
 
+function relationshipInputs() {
+  return [...document.querySelectorAll('#person-relationship input[type=checkbox]')];
+}
+
+function selectedRelationships() {
+  return relationshipInputs().filter(input=>input.checked).map(input=>input.value);
+}
+
+// Only V10 has these fields; hiding the workplace never clears what is typed or saved there.
+function showsAssignmentFields() {
+  if (!byId('person-relationship') || !state.relationshipAvailable) return true;
+  const kinds=selectedRelationships();
+  return !kinds.length || kinds.includes('work');
+}
+
+function syncRelationshipFields() {
+  const section=byId('person-relationship');
+  if (!section) return;
+  section.hidden=!state.relationshipAvailable;
+  byId('person-connection-field').hidden=!selectedRelationships().some(kind=>kind!=='work');
+  byId('person-assignment-section').hidden=!showsAssignmentFields();
+}
+
+function fillRelationshipFields(person, assignment) {
+  if (!byId('person-relationship')) return;
+  const kinds=person ? savedRelationshipKinds(person) : ['work'];
+  if (person && !kinds.length && assignment) kinds.push('work');
+  relationshipInputs().forEach(input=>{input.checked=kinds.includes(input.value);});
+  byId('person-connection').value=person?.connection_note || '';
+  syncRelationshipFields();
+}
+
 function fillPersonForm(person = null, assignments = []) {
   const assignment = currentAssignment(assignments);
   byId("person-name").value = person?.canonical_name || "";
@@ -2727,6 +2762,7 @@ function fillPersonForm(person = null, assignments = []) {
   byId("person-organization").value = assignment?.organization || "";
   byId("person-department").value = assignment?.department || "";
   byId("person-role").value = assignment?.role || "";
+  fillRelationshipFields(person, assignment);
 }
 
 function syncPersonEditorLayers() {
@@ -2752,6 +2788,7 @@ function closeSessionOverlays() {
   closeAvatarEditor({restoreFocus:false, force:true});
   closeMemoExport();
   closeTopicPicker({restoreFocus:false, force:true});
+  state.relationshipFilter = 'all';
   state.browseTopicControls = newTopicControls();
   state.topicBrowseScroll = 0;
   state.topicPreferences.clear();
@@ -2836,6 +2873,13 @@ async function savePerson(event) {
     catch(error) {toast(message(error),true);byId('person-age-options').open=true;return;}
   }
   if (state.childrenPresenceAvailable) personValues.children_present=childrenPresenceAfterTagEdit(state.editorOriginalTags,state.editorTags,state.editorOriginalChildren);
+  if (state.relationshipAvailable && byId('person-relationship')) {
+    const kinds=selectedRelationships();
+    // Someone only assumed to be work stays unset until the choice really changes.
+    const assumedWork=state.editorMode === 'edit' && !savedRelationshipKinds(state.person?.person).length &&
+      kinds.join() === 'work' && Boolean(currentAssignment(state.person?.assignments || []));
+    if (!assumedWork) Object.assign(personValues,relationshipValues(kinds,byId('person-connection').value));
+  }
   const fiscalYear = byId("person-fiscal-year").value.trim();
   const assignmentValues = {
     fiscal_year: fiscalYear,
@@ -2845,10 +2889,11 @@ async function savePerson(event) {
   };
   const existingAssignment =
     state.editorMode === "edit"
-      ? state.person?.assignments.find((item) => item.person_id === personId && item.fiscal_year === fiscalYear)
+      ? state.person?.assignments.find((item) => item.person_id === personId && item.fiscal_year === fiscalYear && item.verified_status !== 'superseded')
       : null;
   const hasAssignment = Boolean(
-    fiscalYear &&
+    showsAssignmentFields() &&
+      fiscalYear &&
       (existingAssignment ||
         assignmentValues.organization ||
         assignmentValues.department ||
@@ -4395,6 +4440,14 @@ function bindEvents() {
     const button = event.target.closest("button[data-view]");
     if (button) switchView(button.dataset.view);
   });
+  byId("people-filter")?.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-relationship]");
+    if (!button) return;
+    state.relationshipFilter = button.dataset.relationship;
+    state.peopleLimit = 50;
+    renderPeople();
+  });
+  byId("person-relationship")?.addEventListener("change", syncRelationshipFields);
   byId("people-tabs")?.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-view]");
     if (button) switchView(button.dataset.view);
