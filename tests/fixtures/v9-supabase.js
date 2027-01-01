@@ -13,9 +13,9 @@ const data = {
     {assignment_id:'a3',person_id:'demo-long',fiscal_year:'令和8年度',organization:'とても長い組織名が続く地域まちづくり協議会',department:'地域連携と新しい取り組みを考える部門',role:'運営担当',verified_status:'verified'},
   ],
   conversations:[
-    {conversation_id:'c1',person_id:'demo-sato',occurred_at:'2026-10-02T09:00:00+09:00',recap:'週末に息子さんとサッカー観戦。',note:'新しいスタジアムに行った話。来月も家族で観戦予定。',tags:['サッカー']},
-    {conversation_id:'c2',person_id:'demo-sato',occurred_at:'2026-09-15T09:00:00+09:00',recap:'駅前のコーヒー店がお気に入り。',note:'浅煎りがおすすめとのこと。',tags:['コーヒー']},
-    {conversation_id:'c3',person_id:'demo-tanaka',occurred_at:'2026-09-30T09:00:00+09:00',recap:'最近は短編小説を読んでいる。',note:'次におすすめを聞いてみたい。',tags:['読書']},
+    {conversation_id:'c1',person_id:'demo-sato',occurred_at:'2026-10-02T09:00:00+09:00',created_at:'2026-10-02T00:30:00Z',recap:'週末に息子さんとサッカー観戦。',note:'新しいスタジアムに行った話。来月も家族で観戦予定。',tags:['サッカー']},
+    {conversation_id:'c2',person_id:'demo-sato',occurred_at:'2026-09-15T09:00:00+09:00',created_at:'2026-09-15T00:30:00Z',recap:'駅前のコーヒー店がお気に入り。',note:'浅煎りがおすすめとのこと。',tags:['コーヒー']},
+    {conversation_id:'c3',person_id:'demo-tanaka',occurred_at:'2026-09-30T09:00:00+09:00',created_at:'2026-09-30T00:30:00Z',recap:'最近は短編小説を読んでいる。',note:'次におすすめを聞いてみたい。',tags:['読書']},
   ],
   follow_up_items:[
     {follow_up_id:'f1',person_id:'demo-sato',body:'サッカー観戦はどうでしたか？',due_at:'2026-10-10',status:'open',created_at:'2026-10-02T09:00:00Z'},
@@ -38,7 +38,7 @@ class Query {
   select(columns='*',options={}) {this.columns=columns;this.count=options.count;return this;}
   range(a,b) {this.bounds=[a,b];return this;}
   order(key,options={}) {this.orders.push([key,options.ascending!==false]);return this;}
-  eq(key,value) {this.filters.push(row=>['card_image','profile_tags','age_info','photo_paths'].includes(key)
+  eq(key,value) {this.filters.push(row=>['card_image','profile_tags','age_info','photo_paths','topic_stars'].includes(key)
     ? JSON.stringify(backendValue(row[key]??null))===JSON.stringify(backendValue(typeof value==='string'?JSON.parse(value):value))
     : row[key]===value);return this;}
   is(key,value) {this.filters.push(row=>(row[key]??null)===value);return this;}

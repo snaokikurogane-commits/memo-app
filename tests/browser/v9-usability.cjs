@@ -65,8 +65,8 @@ test('V10 opens a short guide and provides topic pickup in the person detail',as
     assert.equal(await guide.isVisible(),false);
     if(process.env.V10_PROOF_DIR)await page.screenshot({path:join(process.env.V10_PROOF_DIR,'v10-people.png')});
     await page.locator('#people-list .person-card').filter({hasText:'佐藤 健太'}).click();
-    assert.deepEqual(await page.locator('#detail-body > section h2').allTextContents().then(x=>x.slice(0,3)),
-      ['前回の話','会う前のメモ','最近の会話履歴']);
+    assert.deepEqual(await page.locator('#detail-body > section h2').allTextContents().then(x=>x.slice(0,4)),
+      ['前回の話','会話の星座','会う前のメモ','最近の会話履歴']);
     if(process.env.V10_PROOF_DIR)await page.screenshot({path:join(process.env.V10_PROOF_DIR,'v10-person.png')});
     await page.getByRole('button',{name:'話題を探す',exact:true}).click();
     const options=page.locator('#topic-list .topic-option');
@@ -207,10 +207,10 @@ for (const width of [320,390]) test(`V10 person detail opens memos from the row 
     assert.equal(await page.locator('#detail-body .person-display-name[aria-hidden="true"]').innerText(),'（佐藤 健太）');
     assert.equal(await page.locator('#detail-body').getByText('（佐藤 健太）').count(),1);
     assert.equal(await page.locator('#detail-body').getByRole('button',{name:'聞いた',exact:true}).count(),0);
-    if(width===390)assert.ok(await headingTop(page,'最近の会話履歴')<=714);
     assert.equal(await fits(),true);
     // The chevron and the date are part of the same target as the memo text.
     const row=page.locator('.follow-up-item').filter({hasText:'サッカー観戦はどうでしたか？'});
+    await row.evaluate(node=>node.scrollIntoView({block:'center'}));
     const box=await row.locator('.follow-up-copy').boundingBox();
     await page.touchscreen.tap(box.x+box.width-8,box.y+box.height-6);
     await page.locator('#composer').waitFor();
@@ -220,8 +220,8 @@ for (const width of [320,390]) test(`V10 person detail opens memos from the row 
     await row.waitFor({state:'detached'});
     assert.equal(await page.locator('.conversation').count(),2);
     // The large name scrolls away and the bar takes it over.
-    const barName=()=>page.locator('#detail-title').evaluate(node=>getComputedStyle(node).opacity);
-    assert.equal(await barName(),'0');
+    await page.locator('#detail-body').evaluate(node=>node.scrollTo(0,0));
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#detail-title')).opacity==='0');
     await page.locator('#detail-body').evaluate(node=>node.scrollTo(0,node.scrollHeight));
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('#detail-title')).opacity==='1');
     await page.locator('#detail-body').evaluate(node=>node.scrollTo(0,0));
@@ -357,9 +357,12 @@ for (const width of [320,390]) test(`V10 leads with the question, the talk and t
     const [title,date,action]=[await box('.prep-card h2'),await box('.prep-card .prep-date'),await box('.prep-card .topic-library-button')];
     assert.ok(date.top<title.bottom && date.bottom>title.top && date.height<30);
     assert.ok(date.left>=title.right && date.right<=action.left);
-    // The conversation history heading is on the first screen.
-    const history=await page.getByRole('heading',{name:/^最近の会話履歴/}).evaluate(node=>node.getBoundingClientRect().bottom);
-    assert.ok(history<(await box('.detail-actions')).top);
+    // The question to open with is on the first screen of a current phone (20px spare for the home bar), and no labels overlap.
+    if(width===390)assert.ok((await box('.star-question')).bottom+20<(await box('.detail-actions')).top);
+    assert.deepEqual(await page.evaluate(()=>{
+      const boxes=[...document.querySelectorAll('.star-label,.star-icon')].map(node=>[node.textContent,node.getBoundingClientRect()]);
+      return boxes.flatMap(([a,x],i)=>boxes.slice(i+1).filter(([,y])=>x.left<y.right-1 && y.left<x.right-1 && x.top<y.bottom-1 && y.top<x.bottom-1).map(([b])=>a+b));
+    }),[]);
     await page.locator('#person-edit').click();
     await page.locator('#person-name').focus();
     const ground=target=>target.evaluate(node=>getComputedStyle(node).backgroundColor);
@@ -798,6 +801,34 @@ for(const width of [320,390,1194])test(`V10 registers a friend apart from work a
     await page.locator('#detail-close').click();
     await filter('家族・友人').click();assert.equal(await cards.count(),2);
     await filter('全員').click();await shot('all');await fits();
+  } finally {await context.close();}
+});
+
+test('V10 shows talked-about themes, a question to open with, and keeps a correction',async()=>{
+  const {page,context}=await fixture(390,{version:10});
+  try {
+    const open=name=>page.locator('#people-list .person-card').filter({hasText:name}).click();
+    const star=id=>page.locator(`.star[data-star="${id}"]`),panel=page.locator('.star-panel');
+    await open('佐藤 健太');
+    await panel.waitFor();assert.equal(await page.locator('.star').count(),9);
+    assert.match(await panel.innerText(),/まだ聞いていない[\s\S]*？/);
+    const first=await page.locator('.star-question').innerText();
+    await page.getByRole('button',{name:'別の聞き方'}).click();
+    assert.notEqual(await page.locator('.star-question').innerText(),first);
+    await star('family').click();
+    assert.match(await panel.innerText(),/2026年10月2日に聞いた[\s\S]*息子さん/);
+    await page.getByRole('button',{name:'元の会話を開く'}).click();
+    await page.locator('[data-conversation-id=c1]').waitFor();
+    await star('family').click();
+    await page.getByRole('button',{name:'まだに直す'}).click();
+    await page.locator('.star.is-open[data-star=family]').waitFor();
+    await page.locator('#detail-close').click();await open('佐藤 健太');
+    await page.locator('.star.is-open[data-star=family]').waitFor();
+    await star('family').click();await page.getByRole('button',{name:'聞いたに直す'}).click();
+    await page.locator('.star.is-heard[data-star=family]').waitFor();
+    await page.locator('#detail-close').click();await open('アレクサンドラ');
+    await page.locator('.prep-card').waitFor();
+    assert.equal(await page.locator('.star-card').count(),0);
   } finally {await context.close();}
 });
 

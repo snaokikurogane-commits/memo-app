@@ -4,6 +4,7 @@ import {isChildrenTag, childrenInfo, childrenProfileTags, childrenPresenceAfterT
 import {isFamilyTag, tagChoices, tagCategories, tagIconForTag} from './tag-library.js?v=9-20261127-photo-notes';
 import {personAgeValues, personAgeSummary, personAgeInputs} from './person-age.js?v=9-20261127-photo-notes';
 import {relationshipFilters,savedRelationshipKinds,matchesRelationshipFilter,relationshipLine,relationshipSearchText,relationshipValues} from './relationship.js?v=9-20261230-relation';
+import {topicStarStates,suggestedStars,correctedTopicStars,topicExcerpt} from './topic-stars.js?v=9-20270101-stars';
 import {ConversationDrafts} from './conversation-drafts.js?v=9-20261127-photo-notes';
 import {createConversationJob,saveConversationJob,followUpQuote} from './conversation-flow.js?v=9-20261127-photo-notes';
 import {SupabaseConversationStore} from './conversation-store.js?v=9-20261127-photo-notes';
@@ -191,6 +192,9 @@ const state = {
   peopleLimit: 50,
   relationshipFilter: 'all',
   relationshipAvailable: false,
+  topicStarsAvailable: false,
+  selectedStar: null,
+  starQuestion: 0,
   expandedFollowUps: false,
   expandedConversations: false,
   followUpAddOpen: false,
@@ -692,7 +696,7 @@ async function selectAll(table, columns, options = {}) {
   }
 }
 
-const conversationColumns = "conversation_id,person_id,occurred_at,note,next_topic,follow_up_at,tags";
+const conversationColumns = "conversation_id,person_id,occurred_at,note,next_topic,follow_up_at,tags,created_at";
 const conversationLinkColumns = () => state.linksAvailable ? ',reply_to_conversation_id,reply_to_follow_up_id,reply_quote' : '';
 const followUpColumns = () => 'follow_up_id,person_id,body,due_at,status,completed_at,created_at' +
   (state.linksAvailable ? ',source_conversation_id,source_quote' : '');
@@ -884,13 +888,14 @@ function missingCardFields(error) {
 
 async function selectWithCardFields(fetchRows) {
   const base="person_id,canonical_name,name_kana,aliases,profile_tags,active_status";
-  let optional=["card_style","card_tint","card_tone","icon_style","icon_frame","card_image","age_info","children_present","relationship_kinds","connection_note"];
+  let optional=["card_style","card_tint","card_tone","icon_style","icon_frame","card_image","age_info","children_present","relationship_kinds","connection_note","topic_stars"];
   for (;;) {
     const result=await fetchRows([base,...optional].join(","));
     if (!result.error) {
       state.personAgeAvailable=optional.includes('age_info');
       state.childrenPresenceAvailable=optional.includes('children_present');
       state.relationshipAvailable=['relationship_kinds','connection_note'].every(field=>optional.includes(field));
+      state.topicStarsAvailable=optional.includes('topic_stars');
       state.cardImageAvailable=optional.includes("card_image");
       state.cardFieldsAvailable=["card_style","icon_style","icon_frame"].every(field=>optional.includes(field));
       state.cardTintAvailable=optional.includes("card_tint");
@@ -1974,6 +1979,125 @@ function renderPrepCard(detail) {
   return card;
 }
 
+async function persistTopicStar(detail, id, heard) {
+  const personId = detail.person.person_id;
+  const people = () => state.client.from('people');
+  const {data: latest, error: readError} = await people().select('person_id,topic_stars').eq('person_id', personId).single();
+  if (readError) throw readError;
+  const topic_stars = correctedTopicStars({...detail, person: {...detail.person, topic_stars: latest.topic_stars}}, id, heard);
+  let query = people().update({topic_stars}).eq('person_id', personId);
+  query = latest.topic_stars == null ? query.is('topic_stars', null) : query.eq('topic_stars', JSON.stringify(latest.topic_stars));
+  const {data, error} = await query.select('person_id,topic_stars').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('別の画面で星座が更新されました。画面を開き直してからもう一度お試しください。');
+  detail.person.topic_stars = data.topic_stars;
+}
+
+function showConversation(conversationId) {
+  state.expandedConversations = true;
+  renderDetail();
+  const card = [...byId('detail-body').querySelectorAll('[data-conversation-id]')]
+    .find(node => node.dataset.conversationId === conversationId);
+  const full = card?.querySelector('.conversation-full');
+  if (full) full.open = true;
+  card?.scrollIntoView({block: 'start', behavior: 'smooth'});
+}
+
+// Themes already talked about, and up to three to bring up next. Read before meeting someone.
+function renderStarCard(detail) {
+  const states = topicStarStates(detail), suggested = suggestedStars(states);
+  const selected = states.find(item => item.star.id === state.selectedStar) ||
+    states.find(item => item.star.id === suggested[0]) || states[0];
+  const card = el('section', 'card star-card');
+  const redraw = focusSelector => {
+    const next = renderStarCard(detail);
+    card.replaceWith(next);
+    next.querySelector(focusSelector)?.focus({preventScroll: true});
+  };
+  const heading = el('div', 'section-heading'), legend = el('p', 'star-legend');
+  legend.append(el('span', 'star-key is-heard', `聞いた ${states.filter(item => item.heard).length}`));
+  if (suggested.length) legend.append(el('span', 'star-key is-suggested', '次におすすめ'));
+  heading.append(el('h2', '', '会話の星座'), legend);
+
+  const chart = el('div', 'star-chart');
+  chart.setAttribute('role', 'group');
+  chart.setAttribute('aria-label', '話したテーマ');
+  const svgNode = (name, attributes) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+    return node;
+  };
+  const lines = svgNode('svg', {class: 'star-lines', 'aria-hidden': 'true'});
+  chart.append(lines, el('span', 'star-center', personInitial(detail.person.canonical_name)));
+  states.forEach(({star, heard}, index) => {
+    const angle = (-90 + index * 360 / states.length) * Math.PI / 180;
+    const x = `${(50 + 38.5 * Math.cos(angle)).toFixed(2)}%`, y = `${(47 + 35 * Math.sin(angle)).toFixed(2)}%`;
+    const suggestion = suggested.includes(star.id);
+    const look = heard ? 'is-heard' : suggestion ? 'is-suggested' : 'is-open';
+    lines.append(svgNode('line', {class: look, x1: '50%', y1: '47%', x2: x, y2: y}));
+    const button = el('button', `star ${look}`);
+    button.type = 'button';
+    button.dataset.star = star.id;
+    button.style.left = x;
+    button.style.top = y;
+    button.setAttribute('aria-pressed', String(star === selected.star));
+    button.setAttribute('aria-label', `${star.label}、${heard ? '聞いた' : suggestion ? 'まだ、次におすすめ' : 'まだ'}`);
+    const icon = el('span', 'star-icon'), image = interestImage({id: star.icon, label: '', src: ''}, '');
+    image.loading = 'eager';
+    icon.append(image);
+    button.append(icon, el('span', 'star-label', star.label));
+    button.addEventListener('click', () => {
+      state.selectedStar = star.id;
+      state.starQuestion = 0;
+      redraw(`[data-star="${star.id}"]`);
+    });
+    chart.append(button);
+  });
+
+  const {star, heard, source} = selected;
+  const panel = el('div', 'star-panel'), title = el('p', 'star-panel-title'), actions = el('div', 'star-actions');
+  panel.setAttribute('aria-live', 'polite');
+  title.append(el('strong', '', star.label), el('span', '', !heard ? 'まだ聞いていない' : source ? `${dateText(source.occurred_at)}に聞いた` : '聞いた'));
+  panel.append(title);
+  if (heard) {
+    panel.append(el('p', 'star-note', source ? topicExcerpt(source, star) :
+      selected.fromProfile ? 'プロフィールに登録があります。' : '手で「聞いた」にしました。'));
+    if (source) actions.append(detailSectionButton('元の会話を開く', () => showConversation(source.conversation_id)));
+  } else {
+    panel.append(el('p', 'star-question', star.questions[state.starQuestion % star.questions.length]));
+    const another = detailSectionButton('別の聞き方', () => {
+      state.selectedStar = star.id;
+      state.starQuestion++;
+      redraw('.star-another');
+    });
+    another.classList.add('star-another');
+    actions.append(another);
+  }
+  if (canEditPeople() && state.topicStarsAvailable) {
+    const fix = detailSectionButton(heard ? 'まだに直す' : '聞いたに直す', async () => {
+      fix.disabled = true;
+      try {
+        await persistTopicStar(detail, star.id, !heard);
+        if (state.person !== detail) return;
+        state.selectedStar = star.id;
+        state.starQuestion = 0;
+        if (card.isConnected) redraw('.star-fix');
+        toast(`${star.label}を「${heard ? 'まだ' : '聞いた'}」に直しました`);
+      } catch (error) {
+        fix.disabled = false;
+        toast(message(error), true);
+      }
+    });
+    fix.classList.add('star-fix');
+    actions.append(fix);
+  }
+  panel.append(actions);
+  const layout = el('div', 'star-layout');
+  layout.append(chart, panel);
+  card.append(heading, layout);
+  return card;
+}
+
 function compactPersonIdentity(detail) {
   const person=detail.person,section=el('section','compact-person-identity');
   const avatar=createPersonAvatar(person);
@@ -2101,6 +2225,7 @@ function renderDetail() {
   byId("detail-title").textContent = detail.person.canonical_name;
   byId("person-edit").hidden = !canEditPeople();
   target.append(compactPersonIdentity(detail), renderPrepCard(detail));
+  if (v10 && exportableConversations(detail).length) target.append(renderStarCard(detail));
   if (v10) watchDisplayName(target.querySelector(".person-display-name"));
 
   const followUps = el("section", "card follow-up-section");
@@ -2264,6 +2389,8 @@ async function openPerson(personId) {
   const userId = state.session?.user?.id;
   const current = () => request === state.detailRequest && userId === state.session?.user?.id;
   state.person = null;
+  state.selectedStar = null;
+  state.starQuestion = 0;
   state.profileDetailsOpen = false;
   state.followUpSelectionMode = false;
   state.selectedFollowUpIds.clear();
